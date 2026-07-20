@@ -3,8 +3,11 @@ from fastapi.responses import JSONResponse
 
 from app.db import check_db_connection
 from app.redis_client import check_redis_connection
+from app.routers import auth, users
 
 app = FastAPI(title="Binder Machine API")
+app.include_router(auth.router, prefix="/auth", tags=["auth"])
+app.include_router(users.router, prefix="/users", tags=["users"])
 
 
 @app.get("/healthz")

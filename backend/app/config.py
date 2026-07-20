@@ -13,6 +13,10 @@ class Settings(BaseSettings):
     aws_access_key_id: str = ""
     aws_secret_access_key: str = ""
     aws_region: str = "us-east-1"
+    jwt_secret_key: str
+    # Controls the refresh cookie's Secure flag: only "production" gets Secure=True.
+    # Local dev over plain http://localhost can't set Secure cookies.
+    env: str = "development"
 
 
 @lru_cache

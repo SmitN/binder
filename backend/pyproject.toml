@@ -13,6 +13,9 @@ dependencies = [
     "rq>=1.16",
     "pydantic>=2.7",
     "pydantic-settings>=2.3",
+    "pyjwt>=2.8",
+    "argon2-cffi>=23.1",
+    "email-validator>=2.1",
 ]
 
 [project.optional-dependencies]
@@ -46,8 +49,18 @@ src = ["app", "tests"]
 select = ["E", "F", "I", "UP", "B", "SIM", "S"]
 ignore = ["E501"]
 
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI's dependency-injection pattern requires Depends(...)/Security(...) (and
+# factories like our require_role(...)) as argument defaults — that's how FastAPI
+# resolves them per-request, not a real mutable-default bug.
+extend-immutable-calls = [
+    "fastapi.Depends",
+    "fastapi.Security",
+    "app.dependencies.require_role",
+]
+
 [tool.ruff.lint.per-file-ignores]
-"tests/*" = ["S101"]
+"tests/*" = ["S101", "S105"]
 
 [tool.mypy]
 python_version = "3.12"

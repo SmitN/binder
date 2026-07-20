@@ -19,7 +19,7 @@ AI prep workbench for small CPA firms (1–10 people). Client tax-document shoeb
 
 ## Data model (authoritative)
 firms(id, name, created_at)
-users(id, firm_id, email, password_hash, role[admin|preparer])
+users(id, firm_id, email [globally unique], password_hash, role[admin|preparer], token_version [default 0, refresh-token revocation])
 clients(id, firm_id, display_name, external_ref, ssn_last4)
 engagements(id, firm_id, client_id, tax_year, status[intake|processing|review|complete])
 uploads(id, firm_id, engagement_id, uploaded_by[user|client_link], original_filename, s3_key, mime, status[received|processing|processed|needs_password|failed])
@@ -30,6 +30,7 @@ expected_documents(id, firm_id, engagement_id, doc_type, payer_name, source[prio
 flags(id, firm_id, engagement_id, rule_key, severity[info|warn|error], message, related_field_ids jsonb, resolved_by nullable, resolution_note nullable)
 audit_log(id, firm_id, user_id, action, entity_type, entity_id, before jsonb, after jsonb, ts)
 llm_calls(id, firm_id, purpose, model, input_tokens, output_tokens, latency_ms, ts)
+invites(id, firm_id, email, role[admin|preparer], token_hash [unique, sha256 of raw token — raw token never persisted], invited_by, expires_at, accepted_at nullable, created_at)
 
 ## Doc-type taxonomy (closed set — never add without instruction)
 W2, 1099-INT, 1099-DIV, 1099-B, 1099-R, 1099-NEC, 1099-MISC, 1099-G, 1099-K, SSA-1099, 1098, 1098-T, 1098-E, K1-FACE, BROKERAGE-PACKET, PROPERTY-TAX, CHARITABLE-RECEIPT, PRIOR-YEAR-RETURN, ID-DOCUMENT, OTHER, BLANK
@@ -42,6 +43,53 @@ Classification rule: when uncertain between two types, choose OTHER. Never inven
 - Confidence capping: any field failing a deterministic validation rule is capped at 0.5.
 - All timestamps UTC. Currency as Decimal. SSN/EIN canonical formats. Dates ISO.
 - Makefile targets: dev, test, migrate, lint, eval-classify, eval-extract, demo-seed.
+
+## Auth
+- Passwords hashed with argon2 (app/services/auth.py). Never log or compare
+  passwords/hashes directly — always via hash_password/verify_password.
+- JWT access tokens (15 min, `type: "access"`) via `Authorization: Bearer`. Refresh
+  tokens (7 day, `type: "refresh"`) via an httpOnly, path-scoped (`/auth/refresh`),
+  SameSite=Lax cookie — never in a JSON body or readable by JS. `/auth/refresh`
+  re-derives the user's current role from the DB rather than trusting the token's
+  role claim, so role changes take effect on next refresh even though the old
+  access token hasn't expired.
+- Refresh-token revocation: `users.token_version` (default 0) is embedded as a
+  claim in refresh tokens ONLY — access tokens never carry it and are never
+  checked against it. `/auth/refresh` rejects any refresh token whose
+  `token_version` claim doesn't match the user's current column value.
+  `POST /auth/logout` bumps the caller's own `token_version` (via `current_user`,
+  never a body/path param) and clears the cookie. `POST /users/{id}/revoke-sessions`
+  (admin only, firm_id-scoped like every other lookup — a cross-firm id 404s, not
+  403s) bumps a target user's `token_version` and writes an `audit_log` entry
+  (`action="revoke_sessions"`). Either one invalidates every outstanding refresh
+  token for that user in one shot — there's no per-token store, so revocation is
+  coarse (all-sessions) rather than single-session.
+  **Documented tradeoff, not a bug**: access tokens are still short-lived JWTs with
+  no revocation check at all, so one issued before a logout/revoke-sessions call
+  keeps authenticating until its own 15-minute expiry. If a caller needs a
+  session dead *immediately*, only the refresh path is closed instantly — the
+  15-minute window on the access token is the accepted ceiling. A future true
+  "kill now" would need access tokens to carry token_version too (making
+  `current_user` hit the DB every request) or a short-TTL revocation cache —
+  don't build that speculatively; the tests
+  (`test_access_token_still_valid_after_*_until_expiry`) lock in the current
+  behavior so this doesn't regress silently.
+- `current_user` (app/dependencies.py) is the ONLY source of firm_id for protected
+  routes — it re-fetches the user via a firm_id-scoped repo lookup keyed on the
+  token's (firm_id, user_id) pair, so a tampered or stale firm_id claim simply
+  finds no row and gets rejected, rather than being trusted outright. Route
+  handlers and their Pydantic request schemas must never accept firm_id as a
+  parameter; `require_role(*roles)` builds on `current_user` for role checks
+  (e.g. admin-only routes).
+- Invite tokens are single-use, random (secrets.token_urlsafe), and stored only as
+  a sha256 hash (fast hash is correct here, unlike passwords — the token already
+  has high entropy, there's nothing for argon2's slowness to defend against).
+- Request schemas that don't need forward-compatibility use `extra="forbid"` so
+  unexpected fields (e.g. an injected firm_id) are rejected outright at validation
+  instead of silently ignored.
+- No email service yet: `POST /users/invite` returns the raw invite token directly
+  in the response instead of emailing it. Swap this for real delivery when one
+  exists; don't build a fake "email sent" response in the meantime.
 
 ## Environment rules
 - No host toolchain. The dev machine has no local Python or Node — every command
