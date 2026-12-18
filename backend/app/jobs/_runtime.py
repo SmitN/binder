@@ -23,7 +23,9 @@ from app.config import get_settings
 
 def run_in_session[T](work: Callable[[AsyncSession], Awaitable[T]]) -> T:
     async def _main() -> T:
-        engine = create_async_engine(get_settings().database_url, poolclass=NullPool)
+        engine = create_async_engine(
+            get_settings().database_url, poolclass=NullPool, hide_parameters=True
+        )
         try:
             async with async_sessionmaker(engine, expire_on_commit=False)() as session:
                 return await work(session)

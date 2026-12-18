@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ImageOff, Loader2, Maximize2, RotateCw, ZoomIn, ZoomOut } from "lucide-react";
+import { ImageOff, Loader2, Maximize2, MapPinOff, RotateCw, ZoomIn, ZoomOut } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -43,12 +43,15 @@ export function PageViewer({
   pageIndex,
   onPageIndex,
   highlight,
+  locationUnavailable = false,
   controlsRef,
 }: {
   pageIds: string[];
   pageIndex: number;
   onPageIndex: (i: number) => void;
   highlight: Rect | null;
+  /** The selected field has no usable bbox, so nothing can be highlighted. */
+  locationUnavailable?: boolean;
   controlsRef?: React.MutableRefObject<ViewerControls | null>;
 }) {
   const pageId = pageIds[pageIndex];
@@ -133,7 +136,16 @@ export function PageViewer({
           <ToolButton label="Rotate view 90°" kbd="r" onClick={controls.rotate}>
             <RotateCw aria-hidden />
           </ToolButton>
-          <span className="ml-auto pr-1 text-xs text-muted-foreground">
+          {locationUnavailable && (
+            <span
+              className="ml-2 inline-flex items-center gap-1 truncate rounded-md border bg-muted px-2 py-0.5 text-xs text-muted-foreground"
+              role="status"
+            >
+              <MapPinOff className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              Location not available for this field
+            </span>
+          )}
+          <span className="ml-auto shrink-0 pr-1 text-xs text-muted-foreground">
             Page <span className="tabular">{pageIndex + 1}</span> of <span className="tabular">{pageIds.length}</span>
           </span>
         </div>

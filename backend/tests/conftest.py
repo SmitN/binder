@@ -88,6 +88,15 @@ class EnqueuedJob:
 
 
 @pytest.fixture(autouse=True)
+def isolated_login_throttle(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Login-failure counters live in Redis with a 15-minute window; give each test
+    its own key space so repeated runs never lock a test email out."""
+    from app.services import login_throttle
+
+    monkeypatch.setattr(login_throttle, "KEY_PREFIX", f"test:login:fail:{uuid.uuid4().hex}:")
+
+
+@pytest.fixture(autouse=True)
 def enqueued(monkeypatch: pytest.MonkeyPatch) -> list[EnqueuedJob]:
     """Every test records background jobs instead of sending them to Redis.
     Inspect the list, or run a job's async impl directly with the test session."""

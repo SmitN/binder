@@ -17,7 +17,9 @@ class Base(DeclarativeBase):
 
 
 def make_engine(database_url: str) -> AsyncEngine:
-    return create_async_engine(database_url, pool_pre_ping=True)
+    # hide_parameters: a DB error's message would otherwise carry the bound values
+    # (client names, field values) into logs and tracebacks. Principle 5.
+    return create_async_engine(database_url, pool_pre_ping=True, hide_parameters=True)
 
 
 engine = make_engine(get_settings().database_url)

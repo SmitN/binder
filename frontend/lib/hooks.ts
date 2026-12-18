@@ -4,8 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import useSWR from "swr";
 import { toast } from "sonner";
 
-import { ApiError, fetcher, pages } from "@/lib/api";
-import type { UserOut } from "@/lib/types";
+import { ApiError, api, fetcher, pages } from "@/lib/api";
+import type { DocumentDetail, DocumentOut, UserOut } from "@/lib/types";
 import { useAuthStore } from "@/store/auth";
 
 /** Show an API error as a toast with the server's `detail` message. */
@@ -71,3 +71,23 @@ export function useUsers() {
   return { ...swr, nameOf };
 }
 
+
+/**
+ * field id → document id for an engagement, so a flag's related_field_ids can
+ * link to the document review page. There's no engagement-wide fields endpoint,
+ * so this loads each document that has fields (only when `enabled`).
+ */
+export function useFieldDocumentIndex(engagementId: string, enabled: boolean) {
+  const { data: docs } = useSWR<DocumentOut[]>(enabled ? `/api/engagements/${engagementId}/documents` : null);
+  const ids = useMemo(() => (docs ?? []).filter((d) => d.field_count > 0).map((d) => d.id), [docs]);
+  const { data } = useSWR(
+    enabled && docs ? ["field-document-index", engagementId, ...ids] : null,
+    () => Promise.all(ids.map((id) => api<DocumentDetail>(`/api/documents/${id}`))),
+    { revalidateOnFocus: false },
+  );
+  return useMemo(() => {
+    const map = new Map<string, string>();
+    for (const d of data ?? []) for (const f of d.fields) map.set(f.id, d.id);
+    return map;
+  }, [data]);
+}

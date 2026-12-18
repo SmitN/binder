@@ -7,6 +7,7 @@ import { Kbd } from "@/components/app/common";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   confidenceLevel,
   displayValue,
@@ -20,13 +21,39 @@ import {
 import type { FieldOut, FlagOut } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-export function ConfidenceBadge({ field }: { field: FieldOut }) {
+/**
+ * A field "needs a look" when it's unverified and low-confidence, unreadable or
+ * has an open flag. Same predicate the review page uses for `f`, the
+ * "need a look" count and the verify-all 409 fallback.
+ */
+export function needsLook(field: FieldOut, flagCount: number): boolean {
+  return !isVerified(field) && (confidenceLevel(field) !== "ok" || flagCount > 0);
+}
+
+export function ConfidenceBadge({ field, flagged = false }: { field: FieldOut; flagged?: boolean }) {
   const level = confidenceLevel(field);
   if (level === "unreadable")
     return (
       <Badge variant="danger" title="The AI couldn't read this box">
         <CircleSlash aria-hidden /> Unreadable
       </Badge>
+    );
+  if (flagged)
+    // A failed deterministic check caps confidence at 50%; showing that number
+    // would read as the AI's own confidence, so name the real reason instead.
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Badge variant="warn">
+            <AlertTriangle aria-hidden /> Check failed
+            <span className="sr-only"> (confidence capped at {pct(field.confidence)})</span>
+          </Badge>
+        </TooltipTrigger>
+        <TooltipContent>
+          A validation check failed on this field, so its confidence is capped at{" "}
+          <span className="tabular">{pct(field.confidence)}</span>.
+        </TooltipContent>
+      </Tooltip>
     );
   return (
     <Badge
@@ -80,6 +107,11 @@ export const FieldRow = forwardRef<HTMLDivElement, FieldRowProps>(function Field
   const level = confidenceLevel(field);
   const corrected = isCorrected(field);
   const numeric = isNumericKind(field.kind);
+  const flagged = flags.length > 0;
+  const attention = needsLook(field, flags.length);
+  // Provenance is only spelled out where it adds information; plain AI drafts
+  // are already marked by the neutral left border and the panel header.
+  const showProvenance = selected || verified || corrected;
   const [draft, setDraft] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -102,14 +134,21 @@ export const FieldRow = forwardRef<HTMLDivElement, FieldRowProps>(function Field
       aria-selected={selected}
       tabIndex={-1}
       onClick={onSelect}
+      id={field.id}
       data-field-id={field.id}
       className={cn(
-        "relative cursor-default border-l-4 px-4 py-3 outline-none transition-colors",
-        verified ? "border-l-verified" : level === "unreadable" ? "border-l-danger" : "border-l-draft/60",
+        "relative cursor-default border-l-4 px-4 py-1.5 outline-none transition-colors",
+        verified
+          ? "border-l-verified"
+          : level === "unreadable"
+            ? "border-l-danger"
+            : attention
+              ? "border-l-warn"
+              : "border-l-draft/40",
         selected ? "bg-primary/[0.06] ring-1 ring-inset ring-primary/40" : "hover:bg-muted/40",
       )}
     >
-      <div className="flex items-start gap-2">
+      <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline gap-2">
             {field.box && (
@@ -122,13 +161,13 @@ export const FieldRow = forwardRef<HTMLDivElement, FieldRowProps>(function Field
             </span>
           </div>
         </div>
-        {!verified && <ConfidenceBadge field={field} />}
+        {!verified && <ConfidenceBadge field={field} flagged={flagged} />}
       </div>
 
       {/* Value */}
       {editing ? (
         <form
-          className="mt-2 flex items-center gap-2"
+          className="mt-1.5 flex items-center gap-2"
           onSubmit={(e) => {
             e.preventDefault();
             onSave(draft);
@@ -150,20 +189,20 @@ export const FieldRow = forwardRef<HTMLDivElement, FieldRowProps>(function Field
             maxLength={1000}
           />
           <Button type="submit" size="sm" disabled={busy}>
-            {busy ? <Loader2 className="animate-spin" aria-hidden /> : <Check aria-hidden />} Save
+            {busy ? <Loader2 className="animate-spin" aria-hidden /> : <Check aria-hidden />} Save &amp; verify
           </Button>
           <Button type="button" size="sm" variant="ghost" onClick={onCancelEdit}>
             Cancel
           </Button>
         </form>
       ) : (
-        <div className="mt-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+        <div className="mt-0.5 flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
           {level === "unreadable" ? (
             <span className="text-sm font-medium text-danger">Couldn&apos;t read this box: enter it or confirm blank</span>
           ) : isConfirmedBlank(field) ? (
             <span className="text-sm italic text-muted-foreground">Confirmed blank</span>
           ) : (
-            <span className={cn("text-[17px] font-semibold leading-tight", numeric && "tabular", !verified && "text-foreground/90")}>
+            <span className={cn("text-base font-semibold leading-tight", numeric && "tabular", !verified && "text-foreground/90")}>
               {shown}
             </span>
           )}
@@ -177,27 +216,29 @@ export const FieldRow = forwardRef<HTMLDivElement, FieldRowProps>(function Field
       )}
 
       {/* Provenance: AI draft vs human-verified */}
-      <div className="mt-1.5 flex items-center gap-1.5 text-xs">
-        {verified ? (
-          <span className="flex items-center gap-1 font-medium text-verified">
-            <UserCheck className="h-3.5 w-3.5" aria-hidden />
-            {corrected ? "Corrected" : "Verified"} by {verifierName}
-            <span className="font-normal text-muted-foreground">· {formatDateTime(field.verified_at)}</span>
-          </span>
-        ) : corrected ? (
-          <span className="flex items-center gap-1 text-draft">
-            <Pencil className="h-3.5 w-3.5" aria-hidden /> Corrected, not verified
-          </span>
-        ) : (
-          <span className="flex items-center gap-1 text-draft">
-            <Bot className="h-3.5 w-3.5" aria-hidden /> AI draft · not verified
-          </span>
-        )}
-      </div>
+      {showProvenance && (
+        <div className="mt-1 flex items-center gap-1.5 text-xs">
+          {verified ? (
+            <span className="flex items-center gap-1 font-medium text-verified">
+              <UserCheck className="h-3.5 w-3.5" aria-hidden />
+              {corrected ? "Corrected" : "Verified"} by {verifierName}
+              <span className="font-normal text-muted-foreground">· {formatDateTime(field.verified_at)}</span>
+            </span>
+          ) : corrected ? (
+            <span className="flex items-center gap-1 text-draft">
+              <Pencil className="h-3.5 w-3.5" aria-hidden /> Corrected, not verified
+            </span>
+          ) : (
+            <span className="flex items-center gap-1 text-draft">
+              <Bot className="h-3.5 w-3.5" aria-hidden /> AI draft · not verified
+            </span>
+          )}
+        </div>
+      )}
 
       {/* Related open flags */}
       {flags.length > 0 && (
-        <ul className="mt-2 space-y-1">
+        <ul className="mt-1.5 space-y-1">
           {flags.map((f) => (
             <li
               key={f.id}
@@ -209,25 +250,27 @@ export const FieldRow = forwardRef<HTMLDivElement, FieldRowProps>(function Field
               <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
               <span className="flex-1">{f.message}</span>
               {!readOnly && (
-                <button
+                <Button
                   type="button"
-                  className="shrink-0 font-medium underline underline-offset-2"
+                  size="sm"
+                  variant="outline"
+                  className="-my-0.5 h-6 shrink-0 px-2 text-xs text-foreground"
                   onClick={(e) => {
                     e.stopPropagation();
                     onResolveFlag(f);
                   }}
                 >
                   Resolve
-                </button>
+                </Button>
               )}
             </li>
           ))}
         </ul>
       )}
 
-      {/* Actions */}
-      {!readOnly && !editing && (
-        <div className={cn("mt-2 flex items-center gap-1.5", !selected && "sr-only")}>
+      {/* Actions: only on the selected row, so unselected rows add no tab stops. */}
+      {!readOnly && !editing && selected && (
+        <div className="mt-2 flex items-center gap-1.5">
           {verified ? (
             <Button size="sm" variant="outline" disabled={busy} onClick={(e) => { e.stopPropagation(); onUnverify(); }}>
               <Undo2 aria-hidden /> Unverify <Kbd className="ml-1">u</Kbd>

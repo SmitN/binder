@@ -26,8 +26,9 @@ const badgeVariants = cva(
 
 export interface BadgeProps extends React.HTMLAttributes<HTMLSpanElement>, VariantProps<typeof badgeVariants> {}
 
-function Badge({ className, variant, ...props }: BadgeProps) {
-  return <span className={cn(badgeVariants({ variant }), className)} {...props} />;
-}
+// forwardRef so a Badge can be a Radix trigger (e.g. TooltipTrigger asChild).
+const Badge = React.forwardRef<HTMLSpanElement, BadgeProps>(function Badge({ className, variant, ...props }, ref) {
+  return <span ref={ref} className={cn(badgeVariants({ variant }), className)} {...props} />;
+});
 
 export { Badge, badgeVariants };

@@ -28,7 +28,7 @@ export default function TeamPage() {
   const [revokeFor, setRevokeFor] = useState<UserOut | null>(null);
 
   return (
-    <div className="mx-auto max-w-5xl p-6 lg:p-8">
+    <div className="mx-auto max-w-6xl p-6 lg:p-8">
       <PageHeader title="Team" description="People in your firm who can review and verify client documents." />
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div>
@@ -132,7 +132,7 @@ function InviteCard() {
   const [invite, setInvite] = useState<InviteResponse | null>(null);
   const [copied, setCopied] = useState(false);
 
-  const link = invite ? `${window.location.origin}/accept-invite?token=${encodeURIComponent(invite.token)}` : "";
+  const link = invite ? `${window.location.origin}/accept-invite#token=${encodeURIComponent(invite.token)}` : "";
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();

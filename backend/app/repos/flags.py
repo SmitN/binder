@@ -47,14 +47,24 @@ async def list_flags_by_engagement(
 async def delete_flags_referencing_fields(
     session: AsyncSession, firm_id: UUID, engagement_id: UUID, field_ids: Sequence[UUID]
 ) -> int:
-    """Drops an engagement's flags that point at any of these fields (used when a
-    doc_type change deletes the fields; validation recreates what still applies)."""
+    """Drops an engagement's unresolved flags that point at any of these fields (used
+    when a doc_type change deletes the fields; validation recreates what still
+    applies). Resolved flags are kept, minus the dangling field ids."""
     targets = {str(field_id) for field_id in field_ids}
     if not targets:
         return 0
     flags = await list_scoped(session, Flag, firm_id, engagement_id=engagement_id)
-    doomed = [flag for flag in flags if targets.intersection(flag.related_field_ids or [])]
-    for flag in doomed:
+    doomed = []
+    for flag in flags:
+        related = flag.related_field_ids or []
+        if not targets.intersection(related):
+            continue
+        if flag.resolved_by is not None:
+            # A human resolution is part of the record: keep the flag, only drop
+            # the pointers to fields that no longer exist.
+            flag.related_field_ids = [fid for fid in related if fid not in targets]
+            continue
+        doomed.append(flag)
         await session.delete(flag)
     await session.flush()
     return len(doomed)

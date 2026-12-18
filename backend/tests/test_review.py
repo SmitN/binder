@@ -148,6 +148,29 @@ async def test_change_doc_type_drops_fields_and_reenqueues_extract(
     assert entries[0].after["doc_type"] == "1099-NEC"
 
 
+async def test_change_doc_type_keeps_resolved_flags_and_pins_pages(
+    client: AsyncClient, db_session: AsyncSession, admin: AuthedUser
+) -> None:
+    eng = await make_engagement(db_session, admin.firm_id)
+    doc, rows = await add_document(db_session, None, eng, fields=W2_FIELDS, pages=2)
+    resolved = await add_flag(db_session, eng, related=[rows[0]], resolved_by=admin.user_id)
+    resolved_id = resolved.id
+    resp = await client.patch(
+        f"/api/documents/{doc.id}", json={"doc_type": "1099-NEC"}, headers=admin.headers
+    )
+    assert resp.status_code == 200, resp.text
+    flags = await client.get(
+        f"/api/engagements/{eng.engagement.id}/flags?include_resolved=true", headers=admin.headers
+    )
+    kept = next(f for f in flags.json() if f["id"] == str(resolved_id))
+    assert kept["resolved_by"] == str(admin.user_id)
+    assert kept["related_field_ids"] == []
+    pages = await client.get(f"/api/engagements/{eng.engagement.id}/pages", headers=admin.headers)
+    pinned = [p for p in pages.json() if p["id"] in doc.page_ids]
+    assert len(pinned) == 2
+    assert all(p["doc_type"] == "1099-NEC" and p["classify_confidence"] == 1.0 for p in pinned)
+
+
 @pytest.mark.parametrize(
     "body",
     [

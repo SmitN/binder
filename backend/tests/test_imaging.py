@@ -4,6 +4,7 @@ import pytest
 from app.services import imaging
 from app.services.imaging import FileKind
 from PIL import Image
+from pypdf import PdfWriter
 
 from tests.intake_helpers import (
     PASSWORD,
@@ -157,3 +158,26 @@ def test_render_page_rejects_bad_input() -> None:
         imaging.render_page(make_png(), FileKind.PNG, 1, 45)
     with pytest.raises(imaging.ImagingError):
         imaging.render_page(make_png(), FileKind.PNG, 2, 0)
+
+
+def test_oversized_pdf_page_renders_within_the_pixel_cap() -> None:
+    """A tiny PDF with a 60x60 inch page must not become a gigapixel render
+    (security review H3)."""
+    writer = PdfWriter()
+    writer.add_blank_page(width=60 * 72, height=60 * 72)
+    buffer = io.BytesIO()
+    writer.write(buffer)
+    [page] = imaging.split_to_pages(buffer.getvalue(), imaging.FileKind.PDF)
+    image = Image.open(io.BytesIO(page.png))
+    assert max(image.size) <= imaging.MAX_IMAGE_LONG_SIDE
+
+
+def test_too_many_pages_is_rejected(monkeypatch) -> None:
+    monkeypatch.setattr(imaging, "MAX_PAGES", 2)
+    writer = PdfWriter()
+    for _ in range(3):
+        writer.add_blank_page(width=612, height=792)
+    buffer = io.BytesIO()
+    writer.write(buffer)
+    with pytest.raises(imaging.ImagingError):
+        imaging.split_to_pages(buffer.getvalue(), imaging.FileKind.PDF)

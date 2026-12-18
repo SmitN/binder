@@ -31,6 +31,9 @@ PDF_RENDER_DPI = 200
 # Phone photos can be 4000px+; anything past roughly letter-at-200-DPI only costs
 # storage and LLM tokens without helping legibility.
 MAX_IMAGE_LONG_SIDE = 2400
+# Bounds on what one upload may cost the shared worker. A tax packet is rarely past
+# 100 pages; a 60x60 inch page at 200 DPI is a ~144 Mpx render (security review H3).
+MAX_PAGES = 300
 VALID_ROTATIONS = (0, 90, 180, 270)
 # Below this OSD confidence the guess is noise (blank or sparse pages).
 OSD_MIN_CONFIDENCE = 2.0
@@ -133,7 +136,10 @@ def render_page(data: bytes, kind: FileKind, page_number: int, rotation: int) ->
         raise ValueError("rotation must be 0, 90, 180 or 270")
     if kind is FileKind.PDF:
         pdf = _open_pdf(data)
-        image = _render_pdf_page(pdf, page_number)
+        reader = PdfReader(io.BytesIO(pdf))
+        if not 1 <= page_number <= len(reader.pages):
+            raise ImagingError("page number out of range")
+        image = _render_pdf_page(pdf, page_number, _render_dpi(reader, page_number - 1))
     else:
         frames = list(_image_frames(data))
         if not 1 <= page_number <= len(frames):
@@ -202,10 +208,12 @@ def _split_pdf(data: bytes) -> list[RenderedPage]:
     pdf = _open_pdf(data)
     reader = PdfReader(io.BytesIO(pdf))
     page_count = int(pdfinfo_from_bytes(pdf)["Pages"])
+    if page_count > MAX_PAGES:
+        raise ImagingError("too many pages")
     pages: list[RenderedPage] = []
     for number in range(1, page_count + 1):
         text = _page_text(reader, number - 1)
-        image = _render_pdf_page(pdf, number)
+        image = _render_pdf_page(pdf, number, _render_dpi(reader, number - 1))
         upright = len("".join(text.split())) >= TEXT_LAYER_UPRIGHT_CHARS
         pages.append(_finish_page(image, text=text, detect_orientation=not upright))
     return pages
@@ -215,16 +223,29 @@ def _page_text(reader: PdfReader, index: int) -> str:
     # A malformed content stream shouldn't fail the whole upload: the image is what
     # matters, the text layer is a hint.
     try:
-        return reader.pages[index].extract_text() or ""
+        # Postgres text can't hold NUL; strip it here rather than fail a DB write later.
+        return (reader.pages[index].extract_text() or "").replace("\x00", "")
     except Exception:
         return ""
 
 
-def _render_pdf_page(pdf: bytes, page_number: int) -> Image.Image:
+def _render_dpi(reader: PdfReader, index: int) -> int:
+    """PDF_RENDER_DPI, lowered so the long side stays within MAX_IMAGE_LONG_SIDE:
+    an oversized page must not turn into a gigapixel render before anything can
+    check it."""
+    try:
+        box = reader.pages[index].mediabox
+        long_side_pt = max(abs(float(box.width)), abs(float(box.height)))
+    except Exception:
+        return PDF_RENDER_DPI
+    if long_side_pt <= 0:
+        return PDF_RENDER_DPI
+    return max(1, min(PDF_RENDER_DPI, int(MAX_IMAGE_LONG_SIDE * 72 / long_side_pt)))
+
+
+def _render_pdf_page(pdf: bytes, page_number: int, dpi: int = PDF_RENDER_DPI) -> Image.Image:
     # One page at a time keeps memory flat for long brokerage packets.
-    images = convert_from_bytes(
-        pdf, dpi=PDF_RENDER_DPI, first_page=page_number, last_page=page_number
-    )
+    images = convert_from_bytes(pdf, dpi=dpi, first_page=page_number, last_page=page_number)
     if not images:
         raise ImagingError("page number out of range")
     image: Image.Image = images[0]
@@ -237,7 +258,9 @@ def _image_frames(data: bytes) -> Iterator[Image.Image]:
         source.load()
     except Exception as exc:
         raise ImagingError("unreadable image") from exc
-    for frame in ImageSequence.Iterator(source):
+    for index, frame in enumerate(ImageSequence.Iterator(source)):
+        if index >= MAX_PAGES:
+            raise ImagingError("too many pages")
         # Camera EXIF orientation is authoritative; apply it before anything else.
         upright = ImageOps.exif_transpose(frame.copy())
         rgb = upright.convert("RGB")

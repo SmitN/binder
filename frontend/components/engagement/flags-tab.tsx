@@ -1,9 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import useSWR from "swr";
 import { toast } from "sonner";
-import { CheckCircle2, Flag, Loader2 } from "lucide-react";
+import { ArrowRight, CheckCircle2, Flag, ListChecks, Loader2 } from "lucide-react";
 
 import { EmptyState } from "@/components/app/common";
 import { FormError } from "@/components/app/auth-form";
@@ -21,9 +22,10 @@ import {
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ApiError, flags as flagsApi } from "@/lib/api";
 import { SEVERITY, SEVERITY_ORDER, plural } from "@/lib/format";
-import { useUsers } from "@/lib/hooks";
+import { useFieldDocumentIndex, useUsers } from "@/lib/hooks";
 import type { FlagOut } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -34,6 +36,8 @@ export function FlagsTab({ engagement, readOnly, refreshEngagement }: WorkspaceP
   );
   const { nameOf } = useUsers();
   const [resolving, setResolving] = useState<FlagOut | null>(null);
+  const hasFieldFlags = (data ?? []).some((f) => f.related_field_ids.length > 0);
+  const docOfField = useFieldDocumentIndex(engagement.id, hasFieldFlags);
 
   if (error) return <p className="text-sm text-danger">{error instanceof ApiError ? error.detail : "Couldn't load flags."}</p>;
   if (isLoading)
@@ -76,28 +80,62 @@ export function FlagsTab({ engagement, readOnly, refreshEngagement }: WorkspaceP
           {shown.map((f) => {
             const sev = SEVERITY[f.severity];
             const isResolved = !!f.resolved_by;
+            const fieldId = f.related_field_ids[0];
+            const docId = fieldId ? docOfField.get(fieldId) : undefined;
+            const reviewHref = docId
+              ? `/engagements/${engagement.id}/documents/${docId}?field=${encodeURIComponent(fieldId)}`
+              : null;
             return (
               <li key={f.id} className={cn("flex items-start gap-4 px-4 py-3", isResolved && "bg-muted/30")}>
-                <Badge variant={isResolved ? "muted" : sev.variant} className="mt-0.5 w-16 justify-center">
-                  {sev.label}
-                </Badge>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Badge
+                      variant={isResolved ? "muted" : sev.variant}
+                      className="mt-0.5 w-16 justify-center"
+                      tabIndex={0}
+                      aria-label={`${sev.label}, rule ${f.rule_key}`}
+                    >
+                      {sev.label}
+                    </Badge>
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    Rule <code className="font-mono">{f.rule_key}</code>
+                  </TooltipContent>
+                </Tooltip>
                 <div className="min-w-0 flex-1">
                   <p className={cn("text-sm", isResolved && "text-muted-foreground")}>{f.message}</p>
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    <code className="font-mono">{f.rule_key}</code>
-                    {f.related_field_ids.length > 0 && ` · ${plural(f.related_field_ids.length, "related field")}`}
-                  </p>
+                  {f.related_field_ids.length > 0 && (
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      {plural(f.related_field_ids.length, "related field")}
+                    </p>
+                  )}
                   {isResolved && (
                     <p className="mt-1.5 rounded-md border-l-2 border-verified bg-card px-2 py-1 text-xs">
                       <span className="font-medium">Resolved by {nameOf(f.resolved_by)}:</span> {f.resolution_note}
                     </p>
                   )}
                 </div>
-                {!isResolved && !readOnly && (
-                  <Button size="sm" variant="outline" onClick={() => setResolving(f)}>
-                    Resolve
-                  </Button>
-                )}
+                <div className="flex shrink-0 items-center gap-2">
+                  {reviewHref && (
+                    <Button asChild size="sm" variant="ghost">
+                      <Link href={reviewHref}>
+                        Go to field <ArrowRight aria-hidden />
+                      </Link>
+                    </Button>
+                  )}
+                  {f.rule_key === "expected_missing" && (
+                    <Button asChild size="sm" variant="ghost">
+                      <Link href={`/engagements/${engagement.id}?tab=expected`} replace scroll={false}>
+                        <ListChecks aria-hidden /> Go to checklist
+                      </Link>
+                    </Button>
+                  )}
+                  {!isResolved && !readOnly && (
+                    <Button size="sm" variant="outline" onClick={() => setResolving(f)}>
+                      Resolve
+                    </Button>
+                  )}
+                </div>
               </li>
             );
           })}

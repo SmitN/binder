@@ -149,6 +149,29 @@ async def test_upload_too_large_is_413(
     assert storage.objects == {}
 
 
+async def test_upload_batch_limits_are_413(
+    client: AsyncClient,
+    admin: AuthedUser,
+    storage: InMemoryStorage,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.routers import uploads as uploads_router
+
+    engagement_id = await create_engagement(client, admin)
+    url = f"/api/engagements/{engagement_id}/uploads"
+    monkeypatch.setattr(uploads_router, "MAX_FILES_PER_REQUEST", 2)
+    files = [("files", (f"{i}.pdf", make_pdf(1), "application/pdf")) for i in range(3)]
+    resp = await client.post(url, files=files, headers=admin.headers)
+    assert resp.status_code == 413
+    monkeypatch.setattr(uploads_router, "MAX_FILES_PER_REQUEST", 25)
+    monkeypatch.setattr(uploads_router, "MAX_REQUEST_MB", 1)
+    big = b"%PDF-1.7\n" + b"0" * (600 * 1024)
+    files = [("files", (f"{i}.pdf", big, "application/pdf")) for i in range(2)]
+    resp = await client.post(url, files=files, headers=admin.headers)
+    assert resp.status_code == 413
+    assert storage.objects == {}
+
+
 async def test_upload_requires_files(client: AsyncClient, admin: AuthedUser) -> None:
     engagement_id = await create_engagement(client, admin)
     resp = await client.post(f"/api/engagements/{engagement_id}/uploads", headers=admin.headers)
@@ -433,7 +456,11 @@ async def test_list_pages_and_image(
 
 
 async def test_patch_page_doc_type_and_rotation(
-    client: AsyncClient, db_session: AsyncSession, storage: InMemoryStorage, admin: AuthedUser
+    client: AsyncClient,
+    db_session: AsyncSession,
+    storage: InMemoryStorage,
+    admin: AuthedUser,
+    enqueued,
 ) -> None:
     engagement_id, upload_id = await _ingested(client, db_session, storage, admin, make_pdf(2))
     [_, page] = (
@@ -448,10 +475,14 @@ async def test_patch_page_doc_type_and_rotation(
     assert resp.status_code == 200
     assert resp.json()["doc_type"] == "1099-INT"
     assert resp.json()["classify_confidence"] == 1.0
+    assert [j.func.__name__ for j in enqueued][-1] == "assemble_job"
+    assert enqueued[-1].args == (str(admin.firm_id), upload_id)
+    reassembles = len(enqueued)
 
     resp = await client.patch(url, json={"rotation": 90}, headers=admin.headers)
     assert resp.status_code == 200
     assert resp.json()["rotation_applied"] == 90
+    assert len(enqueued) == reassembles  # rotation alone doesn't re-assemble
     image = await client.get(f"{url}/image", headers=admin.headers)
     assert Image.open(io.BytesIO(image.content)).size == (2200, 1700)
     # The text layer is untouched by rotation.

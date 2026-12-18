@@ -33,7 +33,7 @@ export default function ClientDetailPage({ params }: { params: { id: string } })
 
   if (client.error) {
     return (
-      <div className="mx-auto max-w-5xl p-8">
+      <div className="mx-auto max-w-6xl p-6 lg:p-8">
         <LoadError error={client.error} backHref="/clients" backLabel="Back to clients" />
       </div>
     );
@@ -41,7 +41,7 @@ export default function ClientDetailPage({ params }: { params: { id: string } })
 
   const c = client.data;
   return (
-    <div className="mx-auto max-w-5xl p-6 lg:p-8">
+    <div className="mx-auto max-w-6xl p-6 lg:p-8">
       <PageHeader
         breadcrumb={
           <Link href="/clients" className="hover:underline">

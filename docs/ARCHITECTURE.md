@@ -174,9 +174,11 @@ Both write an `audit_log` entry (`action="export"`). Exports are generated in-re
 
 ```python
 class LLMClient(Protocol):
-    async def classify_page(self, session, firm_id, *, image_png: bytes, text_layer: str) -> PageClassification
+    async def classify_page(self, session, firm_id, *, image_png: bytes, text_layer: str,
+                            engagement_id: UUID | None = None) -> PageClassification
     async def extract_fields(self, session, firm_id, *, doc_type: DocType, schema: DocTypeSchema,
-                             images_png: list[bytes], text_layers: list[str]) -> ExtractionResult
+                             images_png: list[bytes], text_layers: list[str],
+                             engagement_id: UUID | None = None) -> ExtractionResult
 def get_llm() -> LLMClient   # chosen by settings.llm_provider
 ```
 - `AnthropicLLMClient`: Claude vision via the official `anthropic` SDK (`AsyncAnthropic`),
@@ -261,5 +263,62 @@ From docs/PRODUCT.md §9. Where these conflict with earlier sections, these win.
 11. Workpaper masks SSNs (`***-**-1234`); filenames end `_DRAFT` / `_FINAL`; binder cover
     lists still-missing expected documents.
 
-Deferred (data-model change, needs the owner's call): `llm_calls.engagement_id` for cost
-per engagement, and audit rows for system status transitions (time-to-review-ready).
+12. **Status history and LLM cost** (owner-approved data-model change).
+    `llm_calls.engagement_id` (nullable FK) attributes every call to its engagement;
+    `LLMClient.classify_page` / `extract_fields` take `engagement_id=`. Every engagement
+    status change, manual or system, goes through
+    `repos.engagements.change_engagement_status` and writes `audit_log`
+    `action="engagement_status_change"`, `after={"status", "trigger"}`, `user_id` NULL
+    for system triggers (`upload`, `unlock`, `retry`, `delete_upload`, `pipeline`).
+13. **`GET /api/auth/me`** → `{id, email, role, firm_id, firm_name}`.
+
+## As built (details the sections above leave open)
+
+- **Extraction field status.** `ExtractedField.status ∈ present | blank | unreadable`;
+  `value` is set only for `present`. Model confidence is clamped to
+  `MAX_MODEL_CONFIDENCE`; a field failing a deterministic rule is capped at 0.5.
+- **Field location.** The extraction schema asks for `page` (1-based) and `bbox`
+  `{x, y, w, h}` as 0–1 fractions of that page's rendered image. Stored as
+  `fields.source_page_id` + `fields.bbox_norm = {x, y, w, h}`; null when the model gave
+  no valid box. Never synthesized.
+- **Flag identity.** Validation upserts flags by `(rule_key, sorted related_field_ids,
+  message if there are no related fields)` (`jobs/validate.flag_key`). Resolved flags are
+  never changed or deleted by the pipeline; a doc-type change keeps resolved flags and
+  only strips their now-dangling field ids.
+- **Entry points other code calls:**
+  - `jobs.validate.revalidate_engagement(session, firm_id, engagement_id)`: re-run every
+    rule for the engagement (flags + expected-document receipt). Review routes call it via
+    `services.review.revalidate` after any field/document change.
+  - `jobs.validate.refresh_engagement_status(session, firm_id, engagement_id)`:
+    intake/processing → review once every upload is processed and every non-blank page
+    is in an extracted document. Also called after an upload delete.
+  - `jobs.pipeline.after_manual_reclassify(firm_id, upload_id)`: enqueues assemble →
+    extract → validate for the upload. `PATCH /api/pages/{id}` calls it after a doc_type
+    change.
+  - `jobs.pipeline.enqueue_extract_document(firm_id, document_id)` /
+    `jobs.extract.extract_document_job`: re-extract one document after
+    `PATCH /api/documents/{id}` changes its doc_type. That PATCH also pins the document's
+    pages to the new type (confidence 1.0), so a later re-assembly agrees with the human.
+- **From prior year** copies `(doc_type, payer_name)` of every non-rejected document of
+  the client's latest earlier engagement as `prior_year` expectations; re-running is a
+  no-op (matching on doc_type + case-insensitive payer); 404 when there is no earlier
+  engagement.
+
+## Security controls (from the security review)
+
+- DB engines use `hide_parameters=True`, so driver errors never carry bound values
+  (PII) into logs. JSON bodies containing NUL are rejected with 422; NUL is stripped
+  from PDF text layers and model output.
+- 422 responses list `type, loc, msg` only — never the rejected input.
+- Workpaper cells holding strings are always written as text, never as formulas
+  (`services/workpaper._append`).
+- Ingest limits: at most `imaging.MAX_PAGES` (300) pages or frames per file; PDF pages
+  render at ≤200 DPI and ≤2400 px on the long side whatever their MediaBox. Uploads: at
+  most 25 files and 200 MB per request, `MAX_UPLOAD_MB` per file.
+- Login: 10 failed attempts for one email in 15 minutes → 429 with `Retry-After`
+  (`services/login_throttle.py`; Redis keys hold a hash of the email).
+- `ENV` other than `development` means a real deployment: Secure refresh cookie, no
+  `/docs`/`/openapi.json`, and startup fails on a JWT secret under 32 bytes or equal to
+  the `.env.example` value.
+- docker-compose publishes datastore ports on 127.0.0.1 only (Redis has no password and
+  RQ jobs are pickled). Production needs its own compose override.

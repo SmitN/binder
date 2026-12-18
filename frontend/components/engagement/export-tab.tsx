@@ -22,30 +22,50 @@ export function ExportTab({ engagement, readOnly, refreshEngagement }: Workspace
 
   const live = (docs ?? []).filter((d) => d.status !== "rejected");
   const unverifiedDocs = docs ? live.filter((d) => d.status !== "verified").length : c.documents - c.documents_verified;
-  const blockers = [
-    {
-      ok: engagement.status !== "processing" && engagement.status !== "intake",
-      text:
-        engagement.status === "intake"
-          ? "No documents uploaded yet"
-          : engagement.status === "processing"
-            ? "Uploads are still processing"
-            : "All uploads processed",
-    },
-    {
-      ok: unverifiedDocs === 0 && live.length > 0,
-      text:
-        live.length === 0 && docs
-          ? "No documents to verify"
-          : unverifiedDocs === 0
-            ? "Every document verified"
-            : `${plural(unverifiedDocs, "document")} not yet verified (${c.fields - c.fields_verified} of ${c.fields} fields unverified)`,
-    },
-    {
-      ok: c.open_error_flags === 0,
-      text: c.open_error_flags === 0 ? "No unresolved error flags" : `${plural(c.open_error_flags, "error flag")} unresolved`,
-    },
-  ];
+  // No live documents: one blocker line instead of two that say the same thing,
+  // and nothing to download.
+  const noDocs = docs ? live.length === 0 : c.documents === 0;
+  const pipelineDone = engagement.status !== "processing" && engagement.status !== "intake";
+  const blockers = noDocs
+    ? [
+        {
+          ok: false,
+          text:
+            engagement.status === "processing"
+              ? "Uploads are still processing: no documents yet"
+              : engagement.status === "intake"
+                ? "No documents uploaded yet"
+                : "No documents to verify",
+        },
+        {
+          ok: c.open_error_flags === 0,
+          text: c.open_error_flags === 0 ? "No unresolved error flags" : `${plural(c.open_error_flags, "error flag")} unresolved`,
+        },
+      ]
+    : [
+        {
+          ok: pipelineDone,
+          text:
+            engagement.status === "intake"
+              ? "No documents uploaded yet"
+              : engagement.status === "processing"
+                ? "Uploads are still processing"
+                : "All uploads processed",
+        },
+        {
+          ok: unverifiedDocs === 0 && live.length > 0,
+          text:
+            live.length === 0 && docs
+              ? "No documents to verify"
+              : unverifiedDocs === 0
+                ? "Every document verified"
+                : `${plural(unverifiedDocs, "document")} not yet verified (${c.fields - c.fields_verified} of ${c.fields} fields unverified)`,
+        },
+        {
+          ok: c.open_error_flags === 0,
+          text: c.open_error_flags === 0 ? "No unresolved error flags" : `${plural(c.open_error_flags, "error flag")} unresolved`,
+        },
+      ];
   const final = blockers.every((b) => b.ok);
   const fileBase = `${engagement.client_display_name.replace(/[^\w\- ]+/g, "").trim() || "client"} ${engagement.tax_year}`;
 
@@ -114,6 +134,7 @@ export function ExportTab({ engagement, readOnly, refreshEngagement }: Workspace
               title="Binder PDF"
               desc="Cover, contents, pages by doc type, flags and field summaries"
               busy={busy === "pdf"}
+              disabled={noDocs}
               onClick={() => download("pdf")}
             />
             <ExportButton
@@ -121,9 +142,13 @@ export function ExportTab({ engagement, readOnly, refreshEngagement }: Workspace
               title="Workpaper XLSX"
               desc="Summary, a sheet per doc type, flags, verification trail"
               busy={busy === "xlsx"}
+              disabled={noDocs}
               onClick={() => download("xlsx")}
             />
           </div>
+          {noDocs && (
+            <p className="text-xs text-muted-foreground">Downloads are available once this engagement has documents.</p>
+          )}
         </CardContent>
       </Card>
 
@@ -138,7 +163,7 @@ export function ExportTab({ engagement, readOnly, refreshEngagement }: Workspace
                 {b.ok ? (
                   <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-verified" aria-label="Done" />
                 ) : (
-                  <CircleAlert className="mt-0.5 h-4 w-4 shrink-0 text-draft" aria-label="Blocking" />
+                  <CircleAlert className="mt-0.5 h-4 w-4 shrink-0 text-warn" aria-label="Blocking" />
                 )}
                 <span className={b.ok ? "text-muted-foreground" : ""}>{b.text}</span>
               </li>
@@ -170,20 +195,22 @@ function ExportButton({
   title,
   desc,
   busy,
+  disabled = false,
   onClick,
 }: {
   icon: typeof FileText;
   title: string;
   desc: string;
   busy: boolean;
+  disabled?: boolean;
   onClick: () => void;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      disabled={busy}
-      className="flex items-start gap-3 rounded-lg border bg-card p-4 text-left transition-colors hover:border-primary/50 hover:bg-primary/5 disabled:opacity-60"
+      disabled={busy || disabled}
+      className="flex items-start gap-3 rounded-lg border bg-card p-4 text-left transition-colors enabled:hover:border-primary/50 enabled:hover:bg-primary/5 disabled:cursor-not-allowed disabled:opacity-60"
     >
       <span className="rounded-md bg-primary/10 p-2 text-primary">
         {busy ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden /> : <Icon className="h-5 w-5" aria-hidden />}

@@ -23,9 +23,9 @@ import { DocTypeSelect } from "@/components/app/doc-type-select";
 import { Kbd, LoadError } from "@/components/app/common";
 import { ConfirmDialog } from "@/components/engagement/confirm-dialog";
 import { ResolveFlagDialog } from "@/components/engagement/flags-tab";
-import { FieldRow } from "@/components/review/field-row";
+import { FieldRow, needsLook } from "@/components/review/field-row";
 import { PageViewer, type ViewerControls } from "@/components/review/page-viewer";
-import { Badge } from "@/components/ui/badge";
+import { Badge, badgeVariants } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -61,12 +61,22 @@ import { toastError, useUsers } from "@/lib/hooks";
 import type { DocType, DocumentDetail, DocumentOut, EngagementDetail, FieldAction, FieldOut, FlagOut } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
+const LEGEND_KEY = "binder.review.shortcutLegend";
+
 function isTypingTarget(t: EventTarget | null): boolean {
   if (!(t instanceof HTMLElement)) return false;
   return t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName) || !!t.closest("[role=dialog]");
 }
 
-export default function ReviewPage({ params }: { params: { id: string; docId: string } }) {
+export default function ReviewPage({
+  params,
+  searchParams,
+}: {
+  params: { id: string; docId: string };
+  searchParams: { field?: string | string[] };
+}) {
+  // ?field=<id> (e.g. from a flag on the Flags tab) preselects that field.
+  const requestedField = typeof searchParams.field === "string" ? searchParams.field : null;
   const router = useRouter();
   const engagementId = params.id;
   const docKey = `/api/documents/${params.docId}`;
@@ -83,9 +93,27 @@ export default function ReviewPage({ params }: { params: { id: string; docId: st
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [verifyingAll, setVerifyingAll] = useState(false);
+  const [verifyAllOpen, setVerifyAllOpen] = useState(false);
   const [pageIndex, setPageIndex] = useState(0);
-  const [showLegend, setShowLegend] = useState(true);
+  // Collapsed by default; the choice is remembered per browser.
+  const [showLegend, setShowLegendState] = useState(false);
+  useEffect(() => {
+    try {
+      setShowLegendState(window.localStorage.getItem(LEGEND_KEY) === "open");
+    } catch {
+      /* storage unavailable: keep the default */
+    }
+  }, []);
+  const toggleLegend = useCallback(() => {
+    setShowLegendState((s) => {
+      try {
+        window.localStorage.setItem(LEGEND_KEY, s ? "closed" : "open");
+      } catch {
+        /* ignore */
+      }
+      return !s;
+    });
+  }, []);
   const [resolving, setResolving] = useState<FlagOut | null>(null);
   const [rejectOpen, setRejectOpen] = useState(false);
   const [typeOpen, setTypeOpen] = useState(false);
@@ -105,12 +133,13 @@ export default function ReviewPage({ params }: { params: { id: string; docId: st
     return m;
   }, [openFlags]);
 
-  // Select the first unverified field on load.
+  // On load: the field named in ?field=, else the first unverified one.
   useEffect(() => {
     if (doc && selectedId === null && fields.length) {
-      setSelectedId((fields.find((f) => !isVerified(f)) ?? fields[0]).id);
+      const wanted = requestedField ? fields.find((f) => f.id === requestedField) : undefined;
+      setSelectedId((wanted ?? fields.find((f) => !isVerified(f)) ?? fields[0]).id);
     }
-  }, [doc, fields, selectedId]);
+  }, [doc, fields, selectedId, requestedField]);
 
   // Follow the selected field to its source page.
   useEffect(() => {
@@ -189,9 +218,20 @@ export default function ReviewPage({ params }: { params: { id: string; docId: st
     return pending[0] ?? null;
   }, [siblings, doc]);
 
+  // Same predicate as the "need a look" count, `f`, and the verify-all 409 fallback.
+  const needsLookField = useCallback(
+    (f: FieldOut) => needsLook(f, flagsByField.get(f.id)?.length ?? 0),
+    [flagsByField],
+  );
+
+  const jumpToNeedsLook = useCallback(() => {
+    const next = nextWhere(needsLookField);
+    if (next) setSelectedId(next.id);
+    else toast.success("Nothing on this document needs a closer look");
+  }, [nextWhere, needsLookField]);
+
   const verifyAll = useCallback(async () => {
     if (!doc) return;
-    setVerifyingAll(true);
     try {
       const updated = await docsApi.verifyAll(doc.id);
       await mutate(updated, { revalidate: false });
@@ -204,16 +244,14 @@ export default function ReviewPage({ params }: { params: { id: string; docId: st
       if (err instanceof ApiError && err.status === 409) {
         // Jump to the first field the server named; fall back to our own guess.
         const named = err.fieldIds.map((id) => fields.find((f) => f.id === id)).find(Boolean);
-        const target =
-          named ??
-          nextWhere((f) => !isVerified(f) && (confidenceLevel(f) !== "ok" || (flagsByField.get(f.id)?.length ?? 0) > 0)) ??
-          nextWhere((f) => !isVerified(f));
+        const target = named ?? nextWhere(needsLookField) ?? nextWhere((f) => !isVerified(f));
         if (target) setSelectedId(target.id);
       }
-    } finally {
-      setVerifyingAll(false);
     }
-  }, [doc, fields, mutate, nextWhere, flagsByField, refreshAfterChange, nextDoc, router, engagementId]);
+  }, [doc, fields, mutate, nextWhere, needsLookField, refreshAfterChange, nextDoc, router, engagementId]);
+
+  const unverifiedCount = fields.filter((f) => !isVerified(f)).length;
+  const canVerifyAll = !!doc && !readOnly && fields.length > 0 && doc.status !== "verified" && unverifiedCount > 0;
 
   // Keyboard-first review.
   useEffect(() => {
@@ -256,7 +294,11 @@ export default function ReviewPage({ params }: { params: { id: string; docId: st
           setEditingId(null);
           break;
         case "V":
-          if (!readOnly) void verifyAll();
+          // Same confirmation as the button: never bulk-verify on a keystroke alone.
+          if (!readOnly && canVerifyAll) setVerifyAllOpen(true);
+          break;
+        case "f":
+          jumpToNeedsLook();
           break;
         case "[":
           setPageIndex((i) => Math.max(i - 1, 0));
@@ -278,17 +320,17 @@ export default function ReviewPage({ params }: { params: { id: string; docId: st
           viewer.current?.rotate();
           break;
         case "?":
-          setShowLegend((s) => !s);
+          toggleLegend();
           break;
       }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selected, move, nextWhere, act, verifyAll, readOnly, doc]);
+  }, [selected, move, nextWhere, act, readOnly, doc, canVerifyAll, jumpToNeedsLook, toggleLegend]);
 
   if (error) {
     return (
-      <div className="mx-auto max-w-5xl p-8">
+      <div className="mx-auto max-w-6xl p-6 lg:p-8">
         <LoadError error={error} backHref={`/engagements/${engagementId}?tab=documents`} backLabel="Back to documents" />
       </div>
     );
@@ -296,8 +338,9 @@ export default function ReviewPage({ params }: { params: { id: string; docId: st
 
   const verifiedCount = fields.filter(isVerified).length;
   const progress = fields.length ? Math.round((verifiedCount / fields.length) * 100) : 0;
-  const lowCount = fields.filter((f) => !isVerified(f) && confidenceLevel(f) !== "ok").length;
-  const highlight = selected && doc && fieldPageId(selected) === doc.page_ids[pageIndex] ? normalizeBBox(selected.bbox_norm) : null;
+  const lowCount = fields.filter(needsLookField).length;
+  const selectedBox = selected ? normalizeBBox(selected.bbox_norm) : null;
+  const highlight = selected && doc && fieldPageId(selected) === doc.page_ids[pageIndex] ? selectedBox : null;
   const missing = doc?.missing_fields ?? [];
 
   return (
@@ -336,9 +379,9 @@ export default function ReviewPage({ params }: { params: { id: string; docId: st
           </div>
         )}
         <div className="ml-auto flex items-center gap-2">
-          {doc && !readOnly && fields.length > 0 && doc.status !== "verified" && (
-            <Button variant="verify" size="sm" onClick={verifyAll} disabled={verifyingAll}>
-              {verifyingAll ? <Loader2 className="animate-spin" aria-hidden /> : <CheckCheck aria-hidden />}
+          {canVerifyAll && (
+            <Button variant="outline" size="sm" onClick={() => setVerifyAllOpen(true)}>
+              <CheckCheck aria-hidden />
               Verify all
             </Button>
           )}
@@ -372,7 +415,7 @@ export default function ReviewPage({ params }: { params: { id: string; docId: st
             size="icon-sm"
             aria-label="Keyboard shortcuts"
             aria-pressed={showLegend}
-            onClick={() => setShowLegend((s) => !s)}
+            onClick={toggleLegend}
           >
             <Keyboard aria-hidden />
           </Button>
@@ -400,6 +443,7 @@ export default function ReviewPage({ params }: { params: { id: string; docId: st
                 pageIndex={Math.min(pageIndex, doc.page_ids.length - 1)}
                 onPageIndex={setPageIndex}
                 highlight={highlight}
+                locationUnavailable={!!selected && !selectedBox}
                 controlsRef={viewer}
               />
             ) : (
@@ -416,10 +460,25 @@ export default function ReviewPage({ params }: { params: { id: string; docId: st
             <span className="flex-1">
               Values are <span className="font-medium text-draft">AI drafts</span> until a person verifies them.
             </span>
-            {lowCount > 0 && <Badge variant="warn">{plural(lowCount, "needs a look", "need a look")}</Badge>}
+            {lowCount > 0 && (
+              <button
+                type="button"
+                onClick={jumpToNeedsLook}
+                title="Jump to the next field that needs a look (f)"
+                className={cn(badgeVariants({ variant: "warn" }), "cursor-pointer hover:bg-warn/15")}
+              >
+                {plural(lowCount, "needs a look", "need a look")}
+              </button>
+            )}
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto" role="listbox" aria-label="Fields" aria-activedescendant={selectedId ?? undefined}>
+          <div
+            className="min-h-0 flex-1 overflow-y-auto"
+            role="listbox"
+            tabIndex={0}
+            aria-label="Fields"
+            aria-activedescendant={selectedId && fields.some((f) => f.id === selectedId) ? selectedId : undefined}
+          >
             {!doc ? (
               <div className="space-y-3 p-4">
                 {Array.from({ length: 6 }).map((_, i) => (
@@ -495,7 +554,13 @@ export default function ReviewPage({ params }: { params: { id: string; docId: st
             )}
           </div>
 
-          {showLegend && <ShortcutLegend />}
+          {showLegend ? (
+            <ShortcutLegend />
+          ) : (
+            <p className="shrink-0 border-t bg-muted/40 px-4 py-1.5 text-xs text-muted-foreground">
+              Press <Kbd>?</Kbd> for shortcuts
+            </p>
+          )}
         </section>
       </div>
 
@@ -509,6 +574,21 @@ export default function ReviewPage({ params }: { params: { id: string; docId: st
       />
       {doc && (
         <>
+          <ConfirmDialog
+            open={verifyAllOpen}
+            onOpenChange={setVerifyAllOpen}
+            title="Verify all remaining fields?"
+            confirmLabel={`Verify ${plural(unverifiedCount, "field")}`}
+            description={
+              <>
+                <p>
+                  Mark {plural(unverifiedCount, "field")} you haven&apos;t individually reviewed as verified by you?
+                </p>
+                <p>Your name goes on each one in the audit trail, the same as verifying them one by one.</p>
+              </>
+            }
+            onConfirm={verifyAll}
+          />
           <ConfirmDialog
             open={rejectOpen}
             onOpenChange={setRejectOpen}
@@ -584,10 +664,11 @@ function ShortcutLegend() {
   const items: [string[], string][] = [
     [["j", "k"], "next / prev field"],
     [["n"], "next unverified"],
+    [["f"], "next needing a look"],
     [["v"], "verify"],
     [["e"], "correct"],
     [["u"], "unverify"],
-    [["Enter"], "save"],
+    [["Enter"], "save & verify"],
     [["Esc"], "cancel"],
     [["⇧V"], "verify all"],
     [["[", "]"], "page"],

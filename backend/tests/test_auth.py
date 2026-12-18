@@ -13,6 +13,8 @@ from app.services.auth import JWT_ALGORITHM
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from tests.conftest import register_firm
+
 STRONG_PASSWORD = "correct horse battery staple"
 
 
@@ -694,3 +696,52 @@ async def test_me_returns_identity_and_firm_name(client: AsyncClient) -> None:
     assert body["firm_name"] == "Rivera CPA"
     assert body["role"] == "admin"
     assert (await client.get("/api/auth/me")).status_code == 401
+
+
+async def test_validation_errors_never_echo_passwords(client) -> None:
+    """422 bodies carry the rejected input by default; for auth payloads that's a
+    password (security review L5)."""
+    secret = "short7!"
+    resp = await client.post(
+        "/api/auth/register-firm",
+        json={"firm_name": "F", "admin_email": "a@example.com", "admin_password": secret},
+    )
+    assert resp.status_code == 422
+    assert secret not in resp.text
+    resp = await client.post("/api/auth/login", json={"email": "nope", "password": secret})
+    assert resp.status_code == 422
+    assert secret not in resp.text
+
+
+async def test_login_locks_after_repeated_failures(client, monkeypatch) -> None:
+    from app.services import login_throttle
+
+    monkeypatch.setattr(login_throttle, "MAX_FAILURES", 3)
+    await register_firm(client, email="lock@example.com")
+    bad = {"email": "lock@example.com", "password": "wrong-password"}
+    for _ in range(3):
+        assert (await client.post("/api/auth/login", json=bad)).status_code == 401
+    good = {"email": "lock@example.com", "password": "correct horse battery staple"}
+    resp = await client.post("/api/auth/login", json=good)
+    assert resp.status_code == 429
+    assert int(resp.headers["retry-after"]) > 0
+    # Unknown emails lock the same way, so a 429 doesn't reveal registration.
+    ghost = {"email": "ghost@example.com", "password": "x"}
+    for _ in range(3):
+        assert (await client.post("/api/auth/login", json=ghost)).status_code == 401
+    assert (await client.post("/api/auth/login", json=ghost)).status_code == 429
+
+
+async def test_successful_login_clears_failures(client, monkeypatch) -> None:
+    from app.services import login_throttle
+
+    monkeypatch.setattr(login_throttle, "MAX_FAILURES", 3)
+    await register_firm(client, email="ok@example.com")
+    bad = {"email": "ok@example.com", "password": "wrong-password"}
+    good = {"email": "ok@example.com", "password": "correct horse battery staple"}
+    for _ in range(2):
+        await client.post("/api/auth/login", json=bad)
+    assert (await client.post("/api/auth/login", json=good)).status_code == 200
+    for _ in range(2):
+        await client.post("/api/auth/login", json=bad)
+    assert (await client.post("/api/auth/login", json=good)).status_code == 200

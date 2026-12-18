@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_db
 from app.dependencies import CurrentUser, current_user
+from app.jobs import pipeline
 from app.models.page import Page
 from app.repos.audit_log import create_audit_log_entry
 from app.repos.engagements import get_engagement
@@ -75,7 +76,9 @@ async def update_page_route(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "page not found")
     await require_editable_engagement(session, user.firm_id, upload.engagement_id)
 
+    reassemble = False
     if body.doc_type is not None and body.doc_type != page.doc_type:
+        reassemble = True
         before: dict[str, Any] = {"doc_type": page.doc_type.value if page.doc_type else None}
         page.doc_type = body.doc_type
         # A human said so: as certain as it gets.
@@ -99,6 +102,10 @@ async def update_page_route(
         await _audit(session, user, page, "page_rotate", before, {"rotation": body.rotation})
 
     await session.commit()
+    if reassemble:
+        # After commit, so the worker sees the new doc_type. Re-assembles the
+        # upload; documents a human already worked on are kept.
+        pipeline.after_manual_reclassify(user.firm_id, upload.id)
     return page
 
 

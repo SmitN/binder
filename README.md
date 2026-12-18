@@ -43,8 +43,9 @@ Makefile
    ```
    cp .env.example .env
    ```
-   Required: `DATABASE_URL`, `REDIS_URL`, `ANTHROPIC_API_KEY`, `S3_BUCKET`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`.
-   The defaults in `.env.example` match the `postgres`/`redis` service names in `docker-compose.yml` and work out of the box for local dev.
+   The defaults in `.env.example` match the service names in `docker-compose.yml`
+   (Postgres, Redis, MinIO for S3) and work out of the box for local dev, with the
+   offline fake LLM (`LLM_PROVIDER=fake`), so no API key is needed to try the app.
 
 2. Bring up the stack (Postgres, Redis, backend, worker, frontend):
    ```
@@ -58,6 +59,49 @@ Makefile
    make migrate
    ```
 
+4. Load the demo data (a sample firm, client and two tax years of synthetic forms
+   pushed through the whole pipeline):
+   ```
+   make demo-seed
+   ```
+   Then sign in at http://localhost:3000 as `demo@example.com` / `binder-demo-2025`.
+   Every document is a synthetic "SAMPLE — NOT A REAL TAX DOCUMENT" form.
+
+## AI provider
+
+- `LLM_PROVIDER=fake` (default): deterministic and offline. It reads the PDF text
+  layer of the synthetic forms, so it's good for dev, demos and CI, but it can't read
+  real scans.
+- `LLM_PROVIDER=anthropic`: Claude vision for page classification and field
+  extraction. Set `ANTHROPIC_API_KEY` (and optionally `LLM_MODEL`). Every call is
+  recorded in `llm_calls` (tokens, latency, engagement) — never images or values.
+
+Measure accuracy before trusting a provider:
+
+```
+make eval-classify
+make eval-extract
+```
+
+Both run a labeled synthetic set (every supported form, a second tax year, blank and
+illegible boxes, a continuation page, a blank page) and report doc-type / year /
+field accuracy, "guessed" values (a value where the box was blank or illegible) and
+"confident but wrong" counts. With `LLM_PROVIDER=anthropic` they make billed API calls
+and ask for `--yes` first (`make sh-backend`, then
+`python -m scripts.eval --stage extract --yes`). Real-scan accuracy still needs a
+labeled set of the firm's own (redacted) documents.
+
+## Before a pilot with real client data
+
+- Set `ENV=production`, a random `JWT_SECRET_KEY` (32+ bytes) and `ALLOW_SIGNUP=false`.
+  The API refuses to start with the example secret outside development.
+- Point storage at real S3 with SSE-KMS (`S3_KMS_KEY_ID`; unset `S3_ENDPOINT_URL`).
+- Use a production compose override: no `--reload`, no published Postgres/Redis/MinIO
+  ports, real datastore passwords, HTTPS in front of the frontend.
+- Run `make eval-extract` against the Anthropic provider and review the numbers.
+- Known gaps: no user deactivation yet (revoke-sessions only ends current sessions),
+  and no client upload links. See docs/PRODUCT.md.
+
 ## Development
 
 Everything runs through `docker compose` — there's no expectation of a local Python or
@@ -67,6 +111,8 @@ Node toolchain. See `CLAUDE.md`'s "Environment rules" for the full policy.
 - `make test` — run the backend pytest suite against the isolated `binder_test` database (never dev data)
 - `make migrate` — apply Alembic migrations
 - `make lint` — ruff + mypy on the backend, eslint on the frontend
+- `make demo-seed` — load the synthetic demo firm (idempotent)
+- `make eval-classify` / `make eval-extract` — accuracy eval of the configured LLM provider
 - `make sh-backend` / `make sh-frontend` — open a shell in that service's container
 - `make down` — stop and remove containers
 - `make nuke` — stop and remove containers **and volumes** (prompts for confirmation; wipes postgres, redis, minio, node_modules)

@@ -19,6 +19,7 @@ from app.repos.fields import (
     list_fields_for_documents,
 )
 from app.repos.flags import delete_flags_referencing_fields, list_flags_by_engagement
+from app.repos.pages import list_pages_by_engagement
 from app.routers._review import document_or_404, engagement_or_404
 from app.schemas.documents import (
     DocumentDetail,
@@ -136,6 +137,13 @@ async def _change_doc_type(
     await delete_flags_referencing_fields(session, user.firm_id, document.engagement_id, dropped)
     document.doc_type = doc_type
     document.status = DocumentStatus.CLASSIFIED
+    # Pin the pages too, so a later re-assembly of the upload agrees with the human.
+    page_ids = {str(pid) for pid in (document.page_ids or [])}
+    pages = await list_pages_by_engagement(session, user.firm_id, document.engagement_id)
+    for page in pages:
+        if str(page.id) in page_ids:
+            page.doc_type = doc_type
+            page.classify_confidence = 1.0
 
 
 @router.post("/documents/{document_id}/verify", response_model=DocumentDetail)

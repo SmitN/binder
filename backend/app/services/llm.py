@@ -119,7 +119,7 @@ def _clean_year(value: object) -> int | None:
 def _clean_name(value: object) -> str | None:
     if not isinstance(value, str):
         return None
-    text = " ".join(value.split())
+    text = " ".join(value.replace("\x00", "").split())
     return text or None
 
 
@@ -408,6 +408,8 @@ def _parse_field(spec: FieldSpec, raw: object, page_count: int) -> ExtractedFiel
         return ExtractedField(spec.key, "unreadable", None, 0.0)
     status = raw.get("status")
     value = raw.get("value")
+    if isinstance(value, str):
+        value = value.replace("\x00", "")  # Postgres text can't hold NUL
     page = raw.get("page")
     page_index = page - 1 if isinstance(page, int) and 1 <= page <= page_count else None
     if status == "present" and isinstance(value, str) and value.strip():

@@ -1,6 +1,11 @@
-from fastapi import APIRouter, FastAPI, Response
+from collections.abc import Awaitable, Callable
+
+from fastapi import APIRouter, FastAPI, Request, Response
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from app.config import get_settings
 from app.db import check_db_connection
 from app.redis_client import check_redis_connection
 from app.routers import (
@@ -17,7 +22,39 @@ from app.routers import (
     users,
 )
 
-app = FastAPI(title="Binder Machine API")
+_dev = get_settings().is_development
+# The schema maps every route and payload: only serve it in development.
+app = FastAPI(
+    title="Binder Machine API",
+    docs_url="/docs" if _dev else None,
+    redoc_url="/redoc" if _dev else None,
+    openapi_url="/openapi.json" if _dev else None,
+)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error_without_input(request: Request, exc: RequestValidationError) -> Response:
+    """FastAPI's default 422 echoes each rejected value back ("input"), which for
+    auth payloads is a password and elsewhere may be PII. Keep where/what, drop the
+    value (security review L5)."""
+    errors = [
+        {key: err[key] for key in ("type", "loc", "msg") if key in err} for err in exc.errors()
+    ]
+    return JSONResponse({"detail": jsonable_encoder(errors)}, status_code=422)
+
+
+@app.middleware("http")
+async def reject_nul_in_json(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    """Postgres text columns can't hold NUL, so a JSON body carrying "\u0000" would
+    only surface as a 500 from the DB driver. Reject it up front as a 422."""
+    if request.headers.get("content-type", "").startswith("application/json"):
+        body = await request.body()
+        if b"\\u0000" in body or b"\x00" in body:
+            return JSONResponse({"detail": "text may not contain NUL characters"}, 422)
+    return await call_next(request)
+
 
 # Every application route lives under /api. The Next.js frontend proxies /api/* to
 # this service, so the browser sees one origin: no CORS, and the path-scoped

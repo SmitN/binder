@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 
 import { Field, FormError, SubmitButton } from "@/components/app/auth-form";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -10,12 +10,21 @@ import { ApiError, auth } from "@/lib/api";
 
 function AcceptInviteForm() {
   const router = useRouter();
-  const token = useSearchParams().get("token") ?? "";
+  const queryToken = useSearchParams().get("token");
+  // The token travels in the URL fragment (#token=...) so it never reaches a
+  // server log, the Referer header or a proxy. `?token=` is still accepted for
+  // links issued before that change. null = not read yet (first client render).
+  const [token, setToken] = useState<string | null>(null);
+  useEffect(() => {
+    const fromHash = new URLSearchParams(window.location.hash.replace(/^#/, "")).get("token");
+    setToken(fromHash || queryToken || "");
+  }, [queryToken]);
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  if (token === null) return null;
   if (!token) {
     return (
       <Card>
@@ -34,6 +43,8 @@ function AcceptInviteForm() {
     );
   }
 
+  const inviteToken = token;
+
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (password.length < 8) return setError("Password must be at least 8 characters.");
@@ -41,7 +52,7 @@ function AcceptInviteForm() {
     setPending(true);
     setError(null);
     try {
-      await auth.acceptInvite(token, password);
+      await auth.acceptInvite(inviteToken, password);
       router.replace("/clients");
     } catch (err) {
       setError(err instanceof ApiError ? err.detail : "Couldn't reach the server. Try again.");

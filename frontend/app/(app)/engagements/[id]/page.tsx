@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
 import useSWR from "swr";
 import { toast } from "sonner";
-import { AlertTriangle, Download, FileStack, Flag, ListChecks, Lock, RotateCcw, Upload } from "lucide-react";
+import { AlertTriangle, ArrowRight, Download, FileStack, Flag, ListChecks, Lock, RotateCcw, Upload } from "lucide-react";
 
 import { LoadError, StatusPill } from "@/components/app/common";
 import { DocumentsTab } from "@/components/engagement/documents-tab";
@@ -21,7 +21,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { engagements } from "@/lib/api";
 import { plural } from "@/lib/format";
 import { toastError } from "@/lib/hooks";
-import type { EngagementDetail } from "@/lib/types";
+import { DOC_TYPES, type DocumentOut, type EngagementDetail } from "@/lib/types";
+import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth";
 
 const TABS = ["upload", "documents", "flags", "expected", "export"] as const;
@@ -37,17 +38,29 @@ function Workspace({ id }: { id: string }) {
     refreshInterval: (d) => (d && (d.status === "processing" || d.status === "intake") ? 3000 : 0),
   });
   const [reopening, setReopening] = useState(false);
+  // Only needed for "Continue review"; shares the Documents tab's SWR key.
+  const { data: docs } = useSWR<DocumentOut[]>(e && e.counts.documents > 0 ? `/api/engagements/${id}/documents` : null);
+  const continueDoc = useMemo(() => {
+    // First document (in Documents-tab order) that still has unverified fields.
+    const pending = (docs ?? []).filter((d) => d.status !== "rejected" && d.fields_verified < d.field_count);
+    pending.sort(
+      (a, b) =>
+        DOC_TYPES.indexOf(a.doc_type) - DOC_TYPES.indexOf(b.doc_type) ||
+        (a.payer_name ?? "").localeCompare(b.payer_name ?? ""),
+    );
+    return pending[0] ?? null;
+  }, [docs]);
 
   if (error) {
     return (
-      <div className="mx-auto max-w-5xl p-8">
+      <div className="mx-auto max-w-6xl p-6 lg:p-8">
         <LoadError error={error} backHref="/engagements" backLabel="Back to engagements" />
       </div>
     );
   }
   if (!e) {
     return (
-      <div className="p-6 lg:p-8">
+      <div className="mx-auto max-w-6xl p-6 lg:p-8">
         <Skeleton className="mb-2 h-4 w-40" />
         <Skeleton className="mb-6 h-8 w-80" />
         <Skeleton className="mb-6 h-16 w-full" />
@@ -81,7 +94,7 @@ function Workspace({ id }: { id: string }) {
   const props = { engagement: e, readOnly, isAdmin, refreshEngagement: () => void mutate() };
 
   return (
-    <div className="p-6 lg:p-8">
+    <div className="mx-auto max-w-6xl p-6 lg:p-8">
       <div className="mb-1 text-sm text-muted-foreground">
         <Link href="/clients" className="hover:underline">
           Clients
@@ -96,6 +109,13 @@ function Workspace({ id }: { id: string }) {
           {e.client_display_name} <span className="tabular text-muted-foreground">· {e.tax_year}</span>
         </h1>
         <StatusPill status={e.status} />
+        {continueDoc && !readOnly && (
+          <Button asChild className="ml-auto">
+            <Link href={`/engagements/${e.id}/documents/${continueDoc.id}`}>
+              Continue review <ArrowRight aria-hidden />
+            </Link>
+          </Button>
+        )}
       </div>
 
       <div className="mb-5 grid grid-cols-2 gap-px overflow-hidden rounded-lg border bg-border md:grid-cols-5">
@@ -113,12 +133,16 @@ function Workspace({ id }: { id: string }) {
           value={c.open_flags}
           sub={c.open_error_flags ? `${c.open_error_flags} blocking` : "none blocking"}
           tone={c.open_error_flags ? "danger" : undefined}
+          onClick={() => setTab("flags")}
+          active={tab === "flags"}
         />
         <Stat
           label="Expected missing"
           value={c.expected_missing}
           tone={c.expected_missing ? "warn" : undefined}
           className="col-span-2 md:col-span-1"
+          onClick={() => setTab("expected")}
+          active={tab === "expected"}
         />
       </div>
 
@@ -210,21 +234,41 @@ function Stat({
   sub,
   tone,
   className,
+  onClick,
+  active,
 }: {
   label: string;
   value: React.ReactNode;
   sub?: string;
   tone?: "danger" | "warn";
   className?: string;
+  /** Clickable tiles jump to the matching tab. */
+  onClick?: () => void;
+  active?: boolean;
 }) {
-  return (
-    <div className={`bg-card px-4 py-3 ${className ?? ""}`}>
+  const body = (
+    <>
       <p className="text-xs font-medium text-muted-foreground">{label}</p>
-      <p className={`tabular text-lg font-semibold ${tone === "danger" ? "text-danger" : tone === "warn" ? "text-warn" : ""}`}>
+      <p className={cn("tabular text-lg font-semibold", tone === "danger" && "text-danger", tone === "warn" && "text-warn")}>
         {value}
       </p>
       {sub && <p className="text-xs text-muted-foreground">{sub}</p>}
-    </div>
+    </>
+  );
+  if (!onClick) return <div className={cn("bg-card px-4 py-3", className)}>{body}</div>;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={cn(
+        "flex flex-col items-start justify-start bg-card px-4 py-3 text-left transition-colors hover:bg-accent focus-visible:relative focus-visible:z-10",
+        active && "bg-accent/60",
+        className,
+      )}
+    >
+      {body}
+    </button>
   );
 }
 

@@ -30,6 +30,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const firmName = user?.firmName ?? null;
   const email = user?.email ?? null;
 
+  // The document review screen needs the width for the page image, so the
+  // sidebar stays collapsed to icons there regardless of viewport.
+  const compact = /^\/engagements\/[^/]+\/documents\/[^/]+/.test(pathname);
+  // Expanded-only pieces: shown from xl up (never on the review screen).
+  const xl = (cls: string) => (compact ? "" : cls);
+
   async function logout() {
     await auth.logout();
     router.replace("/login");
@@ -37,12 +43,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="flex min-h-screen">
-      <aside className="sticky top-0 flex h-screen w-14 shrink-0 flex-col border-r bg-card lg:w-56">
-        <div className="flex h-14 items-center border-b px-3 lg:px-4">
-          <Brand className="hidden lg:flex" />
-          <Brand compact className="lg:hidden" />
+      <aside className={cn("sticky top-0 flex h-screen w-14 shrink-0 flex-col border-r bg-card", xl("xl:w-56"))}>
+        <div className={cn("flex h-14 items-center border-b px-3", xl("xl:px-4"))}>
+          <Brand className={cn("hidden", xl("xl:flex"))} />
+          <Brand compact className={xl("xl:hidden")} />
         </div>
-        <div className="hidden px-4 pb-1 pt-4 lg:block">
+        <div className={cn("hidden px-4 pb-1 pt-4", xl("xl:block"))}>
           <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Firm</p>
           <p className="truncate text-sm font-medium" title={firmName ?? undefined}>
             {firmName ?? "\u00a0"}
@@ -63,7 +69,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 )}
               >
                 <Icon className="h-4 w-4 shrink-0" aria-hidden />
-                <span className="hidden lg:inline">{label}</span>
+                <span className={cn("hidden", xl("xl:inline"))}>{label}</span>
               </Link>
             );
           })}
@@ -74,11 +80,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-secondary text-xs font-semibold uppercase">
                 {(email ?? "?").slice(0, 1)}
               </span>
-              <span className="hidden min-w-0 flex-1 lg:block">
+              <span className={cn("hidden min-w-0 flex-1", xl("xl:block"))}>
                 <span className="block truncate font-medium">{email ?? "Signed in"}</span>
                 <span className="block text-xs capitalize text-muted-foreground">{user?.role}</span>
               </span>
-              <ChevronsUpDown className="hidden h-4 w-4 text-muted-foreground lg:block" aria-hidden />
+              <ChevronsUpDown className={cn("hidden h-4 w-4 text-muted-foreground", xl("xl:block"))} aria-hidden />
             </DropdownMenuTrigger>
             <DropdownMenuContent side="top" align="start" className="w-56">
               <DropdownMenuLabel className="font-normal">

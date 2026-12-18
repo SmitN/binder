@@ -1,7 +1,10 @@
 from functools import lru_cache
 from typing import Literal
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_EXAMPLE_SECRETS = {"dev-insecure-secret-change-in-production"}
 
 
 class Settings(BaseSettings):
@@ -29,9 +32,25 @@ class Settings(BaseSettings):
     # created by an operator, and new users join by invite only.
     allow_signup: bool = True
     jwt_secret_key: str
-    # Controls the refresh cookie's Secure flag: only "production" gets Secure=True.
-    # Local dev over plain http://localhost can't set Secure cookies.
+    # "development" is the only relaxed mode: it alone sends the refresh cookie
+    # without Secure (plain http://localhost can't set Secure cookies), serves the
+    # OpenAPI docs, and accepts a weak JWT secret. Any other value is treated as a
+    # real deployment, so a typo ("prod", "Production") fails safe.
     env: str = "development"
+
+    @property
+    def is_development(self) -> bool:
+        return self.env == "development"
+
+    @model_validator(mode="after")
+    def _strong_secret_outside_development(self) -> "Settings":
+        if not self.is_development and (
+            len(self.jwt_secret_key.encode()) < 32 or self.jwt_secret_key in _EXAMPLE_SECRETS
+        ):
+            raise ValueError(
+                "JWT_SECRET_KEY must be a random value of at least 32 bytes outside development"
+            )
+        return self
 
 
 @lru_cache

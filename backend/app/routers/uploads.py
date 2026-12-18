@@ -34,6 +34,10 @@ from app.services.storage import Storage, get_storage, object_key
 router = APIRouter(tags=["uploads"])
 
 MAX_FILENAME_LENGTH = 255
+# A request's files are all held in memory while being validated, so bound the
+# batch as well as each file (security review M4).
+MAX_FILES_PER_REQUEST = 25
+MAX_REQUEST_MB = 200
 _READ_CHUNK = 1024 * 1024
 
 
@@ -78,10 +82,22 @@ async def _read_limited(file: UploadFile, max_bytes: int) -> bytes:
 
 async def _accept(files: Sequence[UploadFile]) -> list[_AcceptedFile]:
     """Validate every file before storing any, so a bad file rejects the batch."""
+    if len(files) > MAX_FILES_PER_REQUEST:
+        raise HTTPException(
+            status.HTTP_413_CONTENT_TOO_LARGE,
+            f"upload at most {MAX_FILES_PER_REQUEST} files at a time",
+        )
     max_bytes = get_settings().max_upload_mb * 1024 * 1024
+    budget = MAX_REQUEST_MB * 1024 * 1024
     accepted: list[_AcceptedFile] = []
     for file in files:
         data = await _read_limited(file, max_bytes)
+        budget -= len(data)
+        if budget < 0:
+            raise HTTPException(
+                status.HTTP_413_CONTENT_TOO_LARGE,
+                f"one upload may total at most {MAX_REQUEST_MB} MB; split it up",
+            )
         kind = imaging.detect_kind(data)
         if kind is None:
             raise HTTPException(
@@ -254,6 +270,13 @@ async def delete_upload_route(
         await change_engagement_status(
             session, engagement, EngagementStatus.INTAKE, user_id=None, trigger="delete_upload"
         )
+    elif remaining:
+        # The deleted upload may have been the last one still processing, and its
+        # documents fed duplicate / expected-document rules.
+        from app.jobs.validate import refresh_engagement_status, revalidate_engagement
+
+        await revalidate_engagement(session, admin.firm_id, engagement_id)
+        await refresh_engagement_status(session, admin.firm_id, engagement_id)
     await session.commit()
 
     delete_objects(

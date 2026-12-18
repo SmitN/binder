@@ -110,7 +110,7 @@ def set_refresh_cookie(response: Response, refresh_token: str) -> None:
         key=REFRESH_COOKIE_NAME,
         value=refresh_token,
         httponly=True,
-        secure=get_settings().env == "production",
+        secure=not get_settings().is_development,
         samesite="lax",
         max_age=int(REFRESH_TOKEN_TTL.total_seconds()),
         path=REFRESH_COOKIE_PATH,

@@ -120,6 +120,7 @@ export function ExpectedTab({ engagement, readOnly, refreshEngagement }: Workspa
             <TableBody>
               {rows.map((d) => {
                 const s = STATUS[d.status];
+                const what = `${docTypeShort(d.doc_type)} from ${d.payer_name ?? "any payer"}`;
                 return (
                   <TableRow key={d.id}>
                     <TableCell className="font-medium">{docTypeShort(d.doc_type)}</TableCell>
@@ -133,12 +134,12 @@ export function ExpectedTab({ engagement, readOnly, refreshEngagement }: Workspa
                     </TableCell>
                     <TableCell className="text-right">
                       {!readOnly && d.status === "expected" && (
-                        <Button size="sm" variant="ghost" onClick={() => setStatus(d, "waived")}>
+                        <Button size="sm" variant="outline" aria-label={`Waive ${what}`} onClick={() => setStatus(d, "waived")}>
                           Waive
                         </Button>
                       )}
                       {!readOnly && d.status === "waived" && (
-                        <Button size="sm" variant="ghost" onClick={() => setStatus(d, "expected")}>
+                        <Button size="sm" variant="ghost" aria-label={`Un-waive ${what}`} onClick={() => setStatus(d, "expected")}>
                           <Undo2 aria-hidden /> Un-waive
                         </Button>
                       )}

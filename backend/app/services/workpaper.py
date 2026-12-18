@@ -16,11 +16,22 @@ from app.models.enums import DocType
 from app.services.export_bundle import ColumnSpec, ExportBundle, ExportDocument, ExportField
 from app.services.review import is_masked_kind, mask_value, parse_decimal
 
-CURRENCY_FORMAT = '#,##0.00;[Red]-#,##0.00'
+CURRENCY_FORMAT = "#,##0.00;[Red]-#,##0.00"
 PERCENT_FORMAT = "0.00"
 DATETIME_FORMAT = "yyyy-mm-dd hh:mm"
 _NUMERIC_KINDS = {"money", "percent"}
 _BOLD = Font(bold=True)
+
+
+def _append(sheet: Worksheet, row: Sequence[Any]) -> None:
+    """Every row goes through here. openpyxl stores any string starting with "=" as a
+    formula; client names, payer names and values come from documents (and the
+    model), so one could otherwise exfiltrate other cells when the CPA opens the
+    file. Force every string cell to be literal text."""
+    sheet.append(list(row))
+    for cell in sheet[sheet.max_row]:
+        if isinstance(cell.value, str):
+            cell.data_type = "s"
 
 
 def build_workpaper(bundle: ExportBundle) -> bytes:
@@ -36,7 +47,7 @@ def build_workpaper(bundle: ExportBundle) -> bytes:
 
 
 def _header(sheet: Worksheet, titles: Sequence[str], widths: Sequence[float]) -> None:
-    sheet.append(list(titles))
+    _append(sheet, list(titles))
     for cell in sheet[1]:
         cell.font = _BOLD
     sheet.freeze_panes = "A2"
@@ -69,7 +80,7 @@ def _summary(sheet: Worksheet, bundle: ExportBundle) -> None:
         ("Expected documents missing", len(bundle.missing_expected)),
     ]
     for label, value in rows:
-        sheet.append([label, value])
+        _append(sheet, [label, value])
     sheet["B7"].number_format = DATETIME_FORMAT
 
 
@@ -83,13 +94,11 @@ def _doc_type_sheet(sheet: Worksheet, bundle: ExportBundle, doc_type: DocType) -
     )
     for row_index, document in enumerate(bundle.documents_of(doc_type), start=2):
         by_key = {f.key: f for f in document.fields}
-        sheet.append(_fixed_cells(document) + [_cell(by_key.get(c.key), c) for c in columns])
+        _append(sheet, _fixed_cells(document) + [_cell(by_key.get(c.key), c) for c in columns])
         for col_index, column in enumerate(columns, start=len(fixed) + 1):
             cell = sheet.cell(row=row_index, column=col_index)
             if isinstance(cell.value, float):
-                cell.number_format = (
-                    PERCENT_FORMAT if column.kind == "percent" else CURRENCY_FORMAT
-                )
+                cell.number_format = PERCENT_FORMAT if column.kind == "percent" else CURRENCY_FORMAT
 
 
 def _fixed_cells(document: ExportDocument) -> list[Any]:
@@ -121,7 +130,8 @@ def _flags(sheet: Worksheet, bundle: ExportBundle) -> None:
         [10, 26, 60, 10, 40, 40],
     )
     for flag in bundle.flags:
-        sheet.append(
+        _append(
+            sheet,
             [
                 flag.severity.value,
                 flag.rule_key,
@@ -129,19 +139,28 @@ def _flags(sheet: Worksheet, bundle: ExportBundle) -> None:
                 "resolved" if flag.resolved else "open",
                 flag.resolution_note or "",
                 ", ".join(flag.related_field_ids),
-            ]
+            ],
         )
 
 
 def _verification(sheet: Worksheet, bundle: ExportBundle) -> None:
     _header(
         sheet,
-        ["Doc type", "Payer", "Document ID", "Field", "Verified by", "Verified at (UTC)", "Corrected"],
+        [
+            "Doc type",
+            "Payer",
+            "Document ID",
+            "Field",
+            "Verified by",
+            "Verified at (UTC)",
+            "Corrected",
+        ],
         [14, 28, 38, 32, 32, 20, 10],
     )
     for document in bundle.documents:
         for field in document.fields:
-            sheet.append(
+            _append(
+                sheet,
                 [
                     document.doc_type.value,
                     document.payer_name or "",
@@ -150,6 +169,6 @@ def _verification(sheet: Worksheet, bundle: ExportBundle) -> None:
                     field.verified_by_email or "",
                     _naive_utc(field.verified_at),
                     "yes" if field.corrected else "no",
-                ]
+                ],
             )
             sheet.cell(row=sheet.max_row, column=6).number_format = DATETIME_FORMAT

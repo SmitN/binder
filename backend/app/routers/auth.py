@@ -11,6 +11,7 @@ from app.models.enums import UserRole
 from app.repos.firms import create_firm, get_firm
 from app.repos.users import bump_token_version, create_user, get_user, get_user_by_email
 from app.schemas.auth import LoginRequest, MeOut, RegisterFirmRequest, TokenResponse
+from app.services import login_throttle
 from app.services.auth import (
     REFRESH_COOKIE_NAME,
     REFRESH_COOKIE_PATH,
@@ -69,15 +70,26 @@ async def login(
     response: Response,
     session: AsyncSession = Depends(get_db),
 ) -> TokenResponse:
+    # Checked for every email, registered or not, so a 429 doesn't reveal which.
+    locked_for = await login_throttle.seconds_locked(body.email)
+    if locked_for:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "too many failed sign-in attempts; try again later",
+            headers={"Retry-After": str(locked_for)},
+        )
     user = await get_user_by_email(session, body.email)
     # Same generic error, and the same argon2 cost, whether the email doesn't exist
     # or the password is wrong, so neither the response nor its timing reveals
     # which emails are registered.
     if user is None:
         verify_password_against_nothing(body.password)
+        await login_throttle.record_failure(body.email)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid email or password")
     if not verify_password(body.password, user.password_hash):
+        await login_throttle.record_failure(body.email)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid email or password")
+    await login_throttle.clear(body.email)
 
     access_token = create_access_token(user_id=user.id, firm_id=user.firm_id, role=user.role.value)
     refresh_token = create_refresh_token(

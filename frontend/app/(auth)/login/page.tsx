@@ -8,9 +8,23 @@ import { Field, FormError, SubmitButton } from "@/components/app/auth-form";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ApiError, auth, refreshSession } from "@/lib/api";
 
+const DEFAULT_NEXT = "/clients";
+
+/**
+ * Only same-origin destinations: never bounce to another origin. String prefix
+ * checks aren't enough (`/\evil.example` and `/\t/evil.example` are parsed by
+ * browsers as protocol-relative), so resolve the value the way the browser would
+ * and keep only the path part if the origin still matches.
+ */
 function safeNext(next: string | null): string {
-  // Only same-site relative paths: never bounce to another origin.
-  return next && next.startsWith("/") && !next.startsWith("//") ? next : "/clients";
+  if (!next || typeof window === "undefined") return DEFAULT_NEXT;
+  try {
+    const url = new URL(next, window.location.origin);
+    if (url.origin !== window.location.origin) return DEFAULT_NEXT;
+    return `${url.pathname}${url.search}${url.hash}` || DEFAULT_NEXT;
+  } catch {
+    return DEFAULT_NEXT;
+  }
 }
 
 function LoginForm() {
@@ -41,7 +55,13 @@ function LoginForm() {
       await auth.login(email.trim(), password);
       router.replace(next);
     } catch (err) {
-      setError(err instanceof ApiError ? err.detail : "Couldn't reach the server. Try again.");
+      setError(
+        err instanceof ApiError
+          ? err.status === 401
+            ? "That email and password don't match."
+            : err.detail
+          : "Couldn't reach the server. Try again.",
+      );
       setPending(false);
     }
   }
@@ -54,7 +74,7 @@ function LoginForm() {
       </CardHeader>
       <CardContent>
         <form onSubmit={onSubmit} className="space-y-4" noValidate>
-          <FormError message={error} />
+          <FormError id="login-error" message={error} />
           <Field
             id="email"
             label="Email"
@@ -62,6 +82,8 @@ function LoginForm() {
             autoComplete="email"
             required
             autoFocus
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? "login-error" : undefined}
             value={email}
             onChange={(e) => setEmail(e.target.value)}
           />
@@ -71,6 +93,8 @@ function LoginForm() {
             type="password"
             autoComplete="current-password"
             required
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? "login-error" : undefined}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />

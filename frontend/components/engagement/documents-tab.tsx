@@ -77,10 +77,10 @@ export function DocumentsTab({ engagement }: WorkspaceProps) {
             <span className="tabular text-xs font-normal text-muted-foreground">· {docs.length}</span>
           </h3>
           <div className="overflow-hidden rounded-lg border bg-card">
-            <div className="grid grid-cols-[minmax(0,1fr)_4rem_6rem_12rem_8rem_7rem_1.5rem] items-center gap-3 border-b bg-muted/40 px-4 py-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+            <div className={`${ROW_GRID} border-b bg-muted/40 px-4 py-2 text-xs font-medium uppercase tracking-wide text-muted-foreground`}>
               <span>Payer</span>
-              <span className="text-right">Pages</span>
-              <span className="text-right">Confidence</span>
+              <span className="hidden text-right xl:block">Pages</span>
+              <span className="hidden text-right xl:block">Confidence</span>
               <span>Verified</span>
               <span>Needs a look</span>
               <span>Status</span>
@@ -98,6 +98,11 @@ export function DocumentsTab({ engagement }: WorkspaceProps) {
   );
 }
 
+// Payer gets the room; Pages and Confidence only show from xl up so the payer
+// name stays readable at 1024px.
+const ROW_GRID =
+  "grid items-center gap-3 grid-cols-[minmax(12rem,1fr)_10rem_8rem_7rem_1.5rem] xl:grid-cols-[minmax(12rem,1fr)_4rem_6rem_12rem_8rem_7rem_1.5rem]";
+
 function rank(s: DocumentStatus) {
   return { extracted: 0, classified: 1, verified: 2, rejected: 3 }[s];
 }
@@ -111,7 +116,8 @@ function DocRow({ d, engagementId }: { d: DocumentOut; engagementId: string }) {
       <Link
         href={`/engagements/${engagementId}/documents/${d.id}`}
         className={cn(
-          "grid grid-cols-[minmax(0,1fr)_4rem_6rem_12rem_8rem_7rem_1.5rem] items-center gap-3 px-4 py-2.5 text-sm hover:bg-muted/50 focus-visible:bg-muted/50",
+          ROW_GRID,
+          "px-4 py-2.5 text-sm hover:bg-muted/50 focus-visible:bg-muted/50",
           rejected && "text-muted-foreground",
         )}
       >
@@ -119,8 +125,8 @@ function DocRow({ d, engagementId }: { d: DocumentOut; engagementId: string }) {
           {d.payer_name ?? <span className="font-normal italic text-muted-foreground">Payer not printed</span>}
           {d.tax_year_detected && <span className="tabular ml-2 text-xs font-normal text-muted-foreground">{d.tax_year_detected}</span>}
         </span>
-        <span className="tabular text-right">{d.page_ids.length}</span>
-        <span className="tabular text-right">{pct(d.confidence)}</span>
+        <span className="tabular hidden text-right xl:block">{d.page_ids.length}</span>
+        <span className="tabular hidden text-right xl:block">{pct(d.confidence)}</span>
         <span className="flex items-center gap-2">
           {d.field_count === 0 ? (
             <span className="text-xs text-muted-foreground">No fields</span>

@@ -28,9 +28,12 @@
     --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial;
 
     /* Status (meaning only). Text variants meet WCAG AA on their muted bg. */
-    --draft: 32 95% 30%;
+    /* Draft = "not yet human-verified": a calm slate-indigo, NOT amber. Amber (warn)
+       is reserved for "needs a closer look" and red (danger) for errors, so an
+       ordinary AI draft never reads as a problem. */
+    --draft: 232 30% 40%;
     --draft-foreground: 0 0% 100%;
-    --draft-muted: 43 96% 93%;
+    --draft-muted: 230 45% 95%;
     --verified: 152 65% 24%;
     --verified-foreground: 0 0% 100%;
     --verified-muted: 145 60% 93%;
