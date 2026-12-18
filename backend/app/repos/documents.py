@@ -1,6 +1,8 @@
 from collections.abc import Sequence
 from uuid import UUID
 
+from sqlalchemy import Text, select
+from sqlalchemy.dialects.postgresql import array
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.document import Document
@@ -37,3 +39,27 @@ async def list_documents_by_engagement(
     session: AsyncSession, firm_id: UUID, engagement_id: UUID
 ) -> Sequence[Document]:
     return await list_scoped(session, Document, firm_id, engagement_id=engagement_id)
+
+
+# --- pipeline (AI-pipeline engineer) -----------------------------------------
+
+
+async def list_documents_for_pages(
+    session: AsyncSession, firm_id: UUID, page_ids: Sequence[UUID]
+) -> Sequence[Document]:
+    """Documents built from any of these pages (e.g. one upload's pages)."""
+    if not page_ids:
+        return []
+    stmt = select(Document).where(
+        Document.firm_id == firm_id,
+        Document.page_ids.has_any(array([str(p) for p in page_ids], type_=Text)),
+    )
+    return (await session.execute(stmt)).scalars().all()
+
+
+async def delete_document(session: AsyncSession, firm_id: UUID, document_id: UUID) -> None:
+    """Delete one document row. Delete its fields first."""
+    document = await get_scoped(session, Document, firm_id, document_id)
+    if document is not None:
+        await session.delete(document)
+        await session.flush()

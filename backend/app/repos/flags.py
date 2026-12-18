@@ -39,3 +39,32 @@ async def list_flags_by_engagement(
     session: AsyncSession, firm_id: UUID, engagement_id: UUID
 ) -> Sequence[Flag]:
     return await list_scoped(session, Flag, firm_id, engagement_id=engagement_id)
+
+
+# --- review-side queries (review engineer) -----------------------------------
+
+
+async def delete_flags_referencing_fields(
+    session: AsyncSession, firm_id: UUID, engagement_id: UUID, field_ids: Sequence[UUID]
+) -> int:
+    """Drops an engagement's flags that point at any of these fields (used when a
+    doc_type change deletes the fields; validation recreates what still applies)."""
+    targets = {str(field_id) for field_id in field_ids}
+    if not targets:
+        return 0
+    flags = await list_scoped(session, Flag, firm_id, engagement_id=engagement_id)
+    doomed = [flag for flag in flags if targets.intersection(flag.related_field_ids or [])]
+    for flag in doomed:
+        await session.delete(flag)
+    await session.flush()
+    return len(doomed)
+
+
+# --- pipeline (AI-pipeline engineer) -----------------------------------------
+
+
+async def delete_flag(session: AsyncSession, firm_id: UUID, flag_id: UUID) -> None:
+    flag = await get_scoped(session, Flag, firm_id, flag_id)
+    if flag is not None:
+        await session.delete(flag)
+        await session.flush()

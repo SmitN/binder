@@ -1,0 +1,36 @@
+from app.models.enums import DocType
+from app.schemas.doctypes._base import DocTypeSchema, FieldSpec, money, withholding
+
+SCHEMA = DocTypeSchema(
+    doc_type=DocType.W2,
+    title="Form W-2",
+    fields=(
+        FieldSpec("recipient_tin", "Employee's social security number", "a", "ssn", required=True),
+        FieldSpec("payer_tin", "Employer identification number (EIN)", "b", "ein", required=True),
+        FieldSpec("payer_name", "Employer's name, address, and ZIP code", "c", "text", required=True),
+        FieldSpec("control_number", "Control number", "d", "text"),
+        FieldSpec("recipient_name", "Employee's name", "e", "text"),
+        money("wages", "1", "Wages, tips, other compensation", required=True),
+        withholding("2"),
+        money("ss_wages", "3", "Social security wages"),
+        money("ss_tax", "4", "Social security tax withheld"),
+        money("medicare_wages", "5", "Medicare wages and tips"),
+        money("medicare_tax", "6", "Medicare tax withheld"),
+        money("ss_tips", "7", "Social security tips"),
+        money("allocated_tips", "8", "Allocated tips"),
+        money("dependent_care", "10", "Dependent care benefits"),
+        money("nonqualified_plans", "11", "Nonqualified plans"),
+        FieldSpec("box12a_code", "12a Code", "12a", "code"),
+        money("box12a_amount", "12a", "12a Amount"),
+        FieldSpec("box12b_code", "12b Code", "12b", "code"),
+        money("box12b_amount", "12b", "12b Amount"),
+        FieldSpec("retirement_plan", "Retirement plan", "13", "bool"),
+        FieldSpec("state", "State", "15", "state"),
+        FieldSpec("state_employer_id", "Employer's state ID number", "15", "text"),
+        money("state_wages", "16", "State wages, tips, etc."),
+        money("state_tax", "17", "State income tax"),
+        money("local_wages", "18", "Local wages, tips, etc."),
+        money("local_tax", "19", "Local income tax"),
+        FieldSpec("locality_name", "Locality name", "20", "text"),
+    ),
+)
