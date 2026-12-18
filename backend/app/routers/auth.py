@@ -20,6 +20,7 @@ from app.services.auth import (
     hash_password,
     set_refresh_cookie,
     verify_password,
+    verify_password_against_nothing,
 )
 
 router = APIRouter()
@@ -66,9 +67,13 @@ async def login(
     session: AsyncSession = Depends(get_db),
 ) -> TokenResponse:
     user = await get_user_by_email(session, body.email)
-    # Same generic error whether the email doesn't exist or the password is wrong —
-    # avoids leaking which emails are registered.
-    if user is None or not verify_password(body.password, user.password_hash):
+    # Same generic error, and the same argon2 cost, whether the email doesn't exist
+    # or the password is wrong, so neither the response nor its timing reveals
+    # which emails are registered.
+    if user is None:
+        verify_password_against_nothing(body.password)
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid email or password")
+    if not verify_password(body.password, user.password_hash):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid email or password")
 
     access_token = create_access_token(user_id=user.id, firm_id=user.firm_id, role=user.role.value)

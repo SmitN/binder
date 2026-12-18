@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, func
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -12,6 +12,7 @@ from app.models.enums import USER_ROLE_ENUM, UserRole
 
 class Invite(FirmScopedMixin, Base):
     __tablename__ = "invites"
+    __table_args__ = (CheckConstraint("email = lower(email)", name="ck_invites_email_lowercase"),)
 
     email: Mapped[str] = mapped_column(String, nullable=False)
     role: Mapped[UserRole] = mapped_column(USER_ROLE_ENUM, nullable=False)

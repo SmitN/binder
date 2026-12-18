@@ -19,7 +19,7 @@ AI prep workbench for small CPA firms (1–10 people). Client tax-document shoeb
 
 ## Data model (authoritative)
 firms(id, name, created_at)
-users(id, firm_id, email [globally unique], password_hash, role[admin|preparer], token_version [default 0, refresh-token revocation])
+users(id, firm_id, email [globally unique, stored lowercase], password_hash, role[admin|preparer], token_version [default 0, refresh-token revocation])
 clients(id, firm_id, display_name, external_ref, ssn_last4)
 engagements(id, firm_id, client_id, tax_year, status[intake|processing|review|complete])
 uploads(id, firm_id, engagement_id, uploaded_by[user|client_link], original_filename, s3_key, mime, status[received|processing|processed|needs_password|failed])
@@ -30,7 +30,7 @@ expected_documents(id, firm_id, engagement_id, doc_type, payer_name, source[prio
 flags(id, firm_id, engagement_id, rule_key, severity[info|warn|error], message, related_field_ids jsonb, resolved_by nullable, resolution_note nullable)
 audit_log(id, firm_id, user_id, action, entity_type, entity_id, before jsonb, after jsonb, ts)
 llm_calls(id, firm_id, purpose, model, input_tokens, output_tokens, latency_ms, ts)
-invites(id, firm_id, email, role[admin|preparer], token_hash [unique, sha256 of raw token — raw token never persisted], invited_by, expires_at, accepted_at nullable, created_at)
+invites(id, firm_id, email [stored lowercase], role[admin|preparer], token_hash [unique, sha256 of raw token — raw token never persisted], invited_by, expires_at, accepted_at nullable, created_at)
 
 ## Doc-type taxonomy (closed set — never add without instruction)
 W2, 1099-INT, 1099-DIV, 1099-B, 1099-R, 1099-NEC, 1099-MISC, 1099-G, 1099-K, SSA-1099, 1098, 1098-T, 1098-E, K1-FACE, BROKERAGE-PACKET, PROPERTY-TAX, CHARITABLE-RECEIPT, PRIOR-YEAR-RETURN, ID-DOCUMENT, OTHER, BLANK
@@ -47,6 +47,13 @@ Classification rule: when uncertain between two types, choose OTHER. Never inven
 ## Auth
 - Passwords hashed with argon2 (app/services/auth.py). Never log or compare
   passwords/hashes directly — always via hash_password/verify_password.
+- Emails are lowercased at the request-schema boundary (`NormalizedEmail` in
+  app/schemas/auth.py) and a DB CHECK constraint enforces it, so email matching
+  is case-insensitive everywhere. Use `NormalizedEmail`, not bare `EmailStr`, for
+  any new email input.
+- Login on an unknown email still runs one argon2 verification
+  (`verify_password_against_nothing`) so response timing doesn't reveal which
+  emails are registered. Keep that symmetry if login changes.
 - JWT access tokens (15 min, `type: "access"`) via `Authorization: Bearer`. Refresh
   tokens (7 day, `type: "refresh"`) via an httpOnly, path-scoped (`/auth/refresh`),
   SameSite=Lax cookie — never in a JSON body or readable by JS. `/auth/refresh`

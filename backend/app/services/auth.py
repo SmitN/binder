@@ -1,6 +1,7 @@
 import hashlib
 import secrets
 from datetime import UTC, datetime, timedelta
+from functools import lru_cache
 from typing import Any, Literal
 from uuid import UUID
 
@@ -31,6 +32,21 @@ def verify_password(password: str, password_hash: str) -> bool:
         return _hasher.verify(password_hash, password)
     except VerifyMismatchError:
         return False
+
+
+@lru_cache(maxsize=1)
+def _dummy_password_hash() -> str:
+    # A hash of a random throwaway value, computed once with the same parameters
+    # as real hashes. Nothing can ever verify against it.
+    return _hasher.hash(secrets.token_urlsafe(32))
+
+
+def verify_password_against_nothing(password: str) -> bool:
+    """Do the same argon2 work as verify_password, then fail. Login calls this
+    when the email matches no user, so an unknown email takes as long to reject
+    as a wrong password and response timing doesn't reveal which emails exist."""
+    verify_password(password, _dummy_password_hash())
+    return False
 
 
 class TokenError(Exception):

@@ -4,6 +4,7 @@ from typing import Any
 from uuid import UUID
 
 import jwt
+import pytest
 from app.config import get_settings
 from app.repos.audit_log import list_audit_log
 from app.repos.invites import get_invite
@@ -581,3 +582,77 @@ async def test_access_token_still_valid_after_admin_revoke_until_expiry(
     # 403, not 401: the token is still accepted by current_user (proving it's
     # still valid), it's just that this preparer isn't allowed to invite anyone.
     assert resp.status_code == 403
+
+
+# --- email case normalization ------------------------------------------------
+
+
+async def test_register_stores_email_lowercase(client: AsyncClient, db_session: AsyncSession) -> None:
+    token = await _register_firm(
+        client, firm_name="Case Firm", email="Mixed.Case@Example.COM", password=STRONG_PASSWORD
+    )
+    claims = _decode(token)
+    user = await get_user(db_session, UUID(claims["firm_id"]), UUID(claims["sub"]))
+    assert user is not None
+    assert user.email == "mixed.case@example.com"
+
+
+async def test_register_rejects_email_differing_only_by_case(client: AsyncClient) -> None:
+    await _register_firm(client, firm_name="First", email="dup@example.com", password=STRONG_PASSWORD)
+    resp = await client.post(
+        "/auth/register-firm",
+        json={"firm_name": "Second", "admin_email": "DUP@Example.com", "admin_password": STRONG_PASSWORD},
+    )
+    assert resp.status_code == 409
+
+
+async def test_login_is_case_insensitive_on_email(client: AsyncClient) -> None:
+    await _register_firm(client, firm_name="Firm", email="login@example.com", password=STRONG_PASSWORD)
+    resp = await client.post(
+        "/auth/login", json={"email": "LOGIN@Example.com", "password": STRONG_PASSWORD}
+    )
+    assert resp.status_code == 200, resp.text
+
+
+async def test_invite_stores_email_lowercase(client: AsyncClient, db_session: AsyncSession) -> None:
+    admin_token = await _register_firm(
+        client, firm_name="Firm", email="admin-case@example.com", password=STRONG_PASSWORD
+    )
+    resp = await client.post(
+        "/users/invite",
+        json={"email": "New.Hire@Example.com", "role": "preparer"},
+        headers=_auth_headers(admin_token),
+    )
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["email"] == "new.hire@example.com"
+    invite = await get_invite(
+        db_session, UUID(_decode(admin_token)["firm_id"]), UUID(resp.json()["id"])
+    )
+    assert invite is not None
+    assert invite.email == "new.hire@example.com"
+
+
+# --- login timing: unknown email does the same argon2 work -------------------
+
+
+async def test_login_unknown_email_still_runs_password_verification(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import app.services.auth as auth_service
+
+    calls: list[str] = []
+    real_verify = auth_service.verify_password
+
+    def spy(password: str, password_hash: str) -> bool:
+        calls.append(password_hash)
+        return real_verify(password, password_hash)
+
+    monkeypatch.setattr(auth_service, "verify_password", spy)
+    resp = await client.post(
+        "/auth/login", json={"email": "nobody@example.com", "password": STRONG_PASSWORD}
+    )
+    assert resp.status_code == 401
+    assert resp.json()["detail"] == "invalid email or password"
+    # One real argon2 verification ran, against a genuine argon2 hash.
+    assert len(calls) == 1
+    assert calls[0].startswith("$argon2")
