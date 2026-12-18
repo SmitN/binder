@@ -99,8 +99,9 @@ labeled set of the firm's own (redacted) documents.
 - Use a production compose override: no `--reload`, no published Postgres/Redis/MinIO
   ports, real datastore passwords, HTTPS in front of the frontend.
 - Run `make eval-extract` against the Anthropic provider and review the numbers.
-- Known gaps: no user deactivation yet (revoke-sessions only ends current sessions),
-  and no client upload links. See docs/PRODUCT.md.
+- When someone leaves the firm, an admin deactivates them on the Team page: it takes
+  effect on their next request.
+- Known gap: no client upload links yet. See docs/PRODUCT.md.
 
 ## Development
 

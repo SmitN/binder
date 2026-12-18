@@ -8,9 +8,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db import get_db
 from app.dependencies import CurrentUser, current_user, require_role
 from app.models.enums import UserRole
+from app.models.user import User
 from app.repos.audit_log import create_audit_log_entry
 from app.repos.invites import create_invite, get_invite_by_token_hash, mark_invite_accepted
-from app.repos.users import bump_token_version, create_user, get_user_by_email, list_users
+from app.repos.users import (
+    bump_token_version,
+    create_user,
+    get_user,
+    get_user_by_email,
+    list_users,
+)
 from app.schemas.auth import (
     AcceptInviteRequest,
     InviteRequest,
@@ -38,8 +45,12 @@ async def list_firm_users(
 ) -> list[UserOut]:
     users = await list_users(session, user.firm_id)
     return [
-        UserOut(id=u.id, email=u.email, role=u.role) for u in sorted(users, key=lambda u: u.email)
+        _user_out(u) for u in sorted(users, key=lambda u: u.email)
     ]
+
+
+def _user_out(u: User) -> UserOut:
+    return UserOut(id=u.id, email=u.email, role=u.role, disabled_at=u.disabled_at)
 
 
 @router.post("/invite", response_model=InviteResponse, status_code=status.HTTP_201_CREATED)
@@ -134,3 +145,61 @@ async def revoke_sessions(
     )
     await session.commit()
     return {"detail": "sessions revoked"}
+
+
+@router.post("/{user_id}/deactivate", response_model=UserOut)
+async def deactivate_user(
+    user_id: UUID,
+    session: AsyncSession = Depends(get_db),
+    admin: CurrentUser = Depends(require_role(UserRole.ADMIN)),
+) -> UserOut:
+    """Lock a user out for good (departed employee, lost laptop). Takes effect on
+    their next request: login, refresh and every protected route reject them. Their
+    verifications and audit history are kept. Reversible with /reactivate."""
+    target = await get_user(session, admin.firm_id, user_id)
+    if target is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "user not found")
+    if target.id == admin.user_id:
+        # Also guarantees a firm never loses its last active admin this way.
+        raise HTTPException(status.HTTP_409_CONFLICT, "you can't deactivate yourself")
+    if target.disabled_at is None:
+        target.disabled_at = datetime.now(UTC)
+        await bump_token_version(session, admin.firm_id, target.id)
+        await create_audit_log_entry(
+            session,
+            admin.firm_id,
+            user_id=admin.user_id,
+            action="deactivate_user",
+            entity_type="user",
+            entity_id=target.id,
+            before={"disabled_at": None},
+            after={"disabled_at": target.disabled_at.isoformat()},
+        )
+        await session.commit()
+    return _user_out(target)
+
+
+@router.post("/{user_id}/reactivate", response_model=UserOut)
+async def reactivate_user(
+    user_id: UUID,
+    session: AsyncSession = Depends(get_db),
+    admin: CurrentUser = Depends(require_role(UserRole.ADMIN)),
+) -> UserOut:
+    target = await get_user(session, admin.firm_id, user_id)
+    if target is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "user not found")
+    if target.disabled_at is not None:
+        before = {"disabled_at": target.disabled_at.isoformat()}
+        target.disabled_at = None
+        await create_audit_log_entry(
+            session,
+            admin.firm_id,
+            user_id=admin.user_id,
+            action="reactivate_user",
+            entity_type="user",
+            entity_id=target.id,
+            before=before,
+            after={"disabled_at": None},
+        )
+        await session.commit()
+    return _user_out(target)

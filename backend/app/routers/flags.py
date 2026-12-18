@@ -29,6 +29,7 @@ def flag_out(flag: Flag) -> FlagOut:
         severity=flag.severity,
         message=flag.message,
         related_field_ids=[UUID(field_id) for field_id in flag.related_field_ids or []],
+        document_id=flag.document_id,
         resolved_by=flag.resolved_by,
         resolution_note=flag.resolution_note,
     )

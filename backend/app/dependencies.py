@@ -46,6 +46,11 @@ async def current_user(
     user = await get_user(session, firm_id, user_id)
     if user is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "user not found")
+    # Because of this lookup, deactivation is immediate: an access token issued
+    # before it stops working on its next request (unlike logout/revoke-sessions,
+    # which only close the refresh path).
+    if user.disabled_at is not None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "account disabled")
 
     return CurrentUser(user_id=user.id, firm_id=user.firm_id, role=user.role)
 

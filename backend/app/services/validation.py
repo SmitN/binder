@@ -16,7 +16,7 @@ Severity per rule key (product decision):
 import re
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 
 from app.models.enums import DocType, ExpectedDocumentStatus, FlagSeverity
@@ -53,6 +53,9 @@ class FlagSpec:
     related_field_ids: tuple[str, ...] = ()
     # Field-level rule failures cap the related fields' confidence at CONFIDENCE_CAP.
     caps_confidence: bool = False
+    # The one document the flag is about (None for engagement-wide rules such as
+    # duplicates or expected documents). Not part of the upsert identity.
+    document_id: str | None = None
 
     def key(self) -> tuple[str, tuple[str, ...], str]:
         """Upsert identity: (rule_key, related_field_ids). Flags with no related
@@ -285,7 +288,7 @@ def _tax_year_rule(docs: Sequence[DocumentFacts], engagement_year: int) -> list[
     return [
         FlagSpec("tax_year_mismatch", _ERROR,
                  f"{doc.ref} is for tax year {doc.tax_year}, not the engagement year "
-                 f"{engagement_year}.")
+                 f"{engagement_year}.", document_id=doc.id)
         for doc in docs
         if doc.tax_year is not None and doc.tax_year != engagement_year
     ]
@@ -391,7 +394,10 @@ def validate_engagement(
     ``docs`` excludes rejected documents."""
     flags: list[FlagSpec] = []
     for doc in docs:
-        flags.extend(validate_document(doc, doc.tax_year or engagement_year))
+        flags.extend(
+            replace(spec, document_id=doc.id)
+            for spec in validate_document(doc, doc.tax_year or engagement_year)
+        )
     flags.extend(_tax_year_rule(docs, engagement_year))
     flags.extend(_duplicate_rule(docs))
     matched = match_expected(expected, docs, payer_names)

@@ -17,6 +17,7 @@ async def create_flag(
     severity: FlagSeverity,
     message: str,
     related_field_ids: list[str] | None = None,
+    document_id: UUID | None = None,
 ) -> Flag:
     flag = Flag(
         firm_id=firm_id,
@@ -25,6 +26,7 @@ async def create_flag(
         severity=severity,
         message=message,
         related_field_ids=related_field_ids if related_field_ids is not None else [],
+        document_id=document_id,
     )
     session.add(flag)
     await session.flush()

@@ -56,6 +56,8 @@ export interface UserOut {
   id: UUID;
   email: string;
   role: Role;
+  /** Set when an admin deactivated the account; null while active. */
+  disabled_at: string | null;
 }
 
 export interface ClientOut {
@@ -188,6 +190,8 @@ export interface FlagOut {
   severity: FlagSeverity;
   message: string;
   related_field_ids: UUID[];
+  /** The document the flag is about; null for engagement-wide flags. */
+  document_id: UUID | null;
   resolved_by: UUID | null;
   resolution_note: string | null;
 }

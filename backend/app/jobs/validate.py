@@ -95,10 +95,16 @@ async def _upsert_flags(
                 session, firm_id, engagement_id=engagement_id, rule_key=spec.rule_key,
                 severity=spec.severity, message=spec.message,
                 related_field_ids=list(spec.related_field_ids),
+                document_id=UUID(spec.document_id) if spec.document_id else None,
             )
-        elif current.resolved_by is None:
-            current.severity = spec.severity
-            current.message = spec.message
+        else:
+            # Back-fills flags created before document_id existed, resolved or not;
+            # the link is a fact about the flag, not part of the human's resolution.
+            if spec.document_id and current.document_id is None:
+                current.document_id = UUID(spec.document_id)
+            if current.resolved_by is None:
+                current.severity = spec.severity
+                current.message = spec.message
 
 
 def _cap_confidence(fields: Sequence[Field], specs: Sequence[FlagSpec]) -> None:

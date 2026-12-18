@@ -24,8 +24,19 @@ import { useAuthStore } from "@/store/auth";
 export default function TeamPage() {
   const me = useAuthStore((s) => s.user);
   const isAdmin = me?.role === "admin";
-  const { data: users, error, isLoading } = useUsers();
+  const { data: users, error, isLoading, mutate } = useUsers();
   const [revokeFor, setRevokeFor] = useState<UserOut | null>(null);
+  const [deactivateFor, setDeactivateFor] = useState<UserOut | null>(null);
+
+  async function reactivate(u: UserOut) {
+    try {
+      await auth.reactivate(u.id);
+      toast.success(`${u.email} can sign in again`);
+      await mutate();
+    } catch (err) {
+      toastError(err);
+    }
+  }
 
   return (
     <div className="mx-auto max-w-6xl p-6 lg:p-8">
@@ -49,7 +60,7 @@ export default function TeamPage() {
                     <TableHead>Email</TableHead>
                     <TableHead className="w-28">Role</TableHead>
                     {isAdmin && (
-                      <TableHead className="w-40 text-right">
+                      <TableHead className="w-64 text-right">
                         <span className="sr-only">Actions</span>
                       </TableHead>
                     )}
@@ -57,10 +68,15 @@ export default function TeamPage() {
                 </TableHeader>
                 <TableBody>
                   {(users ?? []).map((u) => (
-                    <TableRow key={u.id}>
+                    <TableRow key={u.id} className={u.disabled_at ? "text-muted-foreground" : undefined}>
                       <TableCell className="font-medium">
                         {u.email}
                         {u.id === me?.id && <span className="ml-2 text-xs font-normal text-muted-foreground">(you)</span>}
+                        {u.disabled_at && (
+                          <Badge variant="muted" className="ml-2">
+                            Deactivated {formatDateTime(u.disabled_at)}
+                          </Badge>
+                        )}
                       </TableCell>
                       <TableCell>
                         <Badge variant={u.role === "admin" ? "info" : "muted"} className="capitalize">
@@ -70,11 +86,26 @@ export default function TeamPage() {
                       </TableCell>
                       {isAdmin && (
                         <TableCell className="text-right">
-                          {u.id !== me?.id && (
-                            <Button size="sm" variant="ghost" onClick={() => setRevokeFor(u)}>
-                              Sign out everywhere
-                            </Button>
-                          )}
+                          {u.id !== me?.id &&
+                            (u.disabled_at ? (
+                              <Button size="sm" variant="outline" onClick={() => void reactivate(u)}>
+                                Reactivate
+                              </Button>
+                            ) : (
+                              <div className="flex justify-end gap-1">
+                                <Button size="sm" variant="ghost" onClick={() => setRevokeFor(u)}>
+                                  Sign out everywhere
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  className="text-danger hover:text-danger"
+                                  onClick={() => setDeactivateFor(u)}
+                                >
+                                  Deactivate
+                                </Button>
+                              </div>
+                            ))}
                         </TableCell>
                       )}
                     </TableRow>
@@ -98,6 +129,33 @@ export default function TeamPage() {
         )}
       </div>
 
+      <ConfirmDialog
+        open={deactivateFor !== null}
+        onOpenChange={(o) => !o && setDeactivateFor(null)}
+        title="Deactivate this account?"
+        destructive
+        confirmLabel="Deactivate"
+        description={
+          <>
+            <p>
+              <span className="font-medium text-foreground">{deactivateFor?.email}</span> is signed out immediately and
+              can&apos;t sign in again until an admin reactivates them.
+            </p>
+            <p>Their name stays on everything they verified and in the audit trail.</p>
+          </>
+        }
+        onConfirm={async () => {
+          if (!deactivateFor) return;
+          try {
+            await auth.deactivate(deactivateFor.id);
+            toast.success(`${deactivateFor.email} deactivated`);
+            await mutate();
+          } catch (err) {
+            toastError(err);
+            throw err;
+          }
+        }}
+      />
       <ConfirmDialog
         open={revokeFor !== null}
         onOpenChange={(o) => !o && setRevokeFor(null)}

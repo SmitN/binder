@@ -19,6 +19,12 @@ class Flag(FirmScopedMixin, Base):
     severity: Mapped[FlagSeverity] = mapped_column(FLAG_SEVERITY_ENUM, nullable=False)
     message: Mapped[str] = mapped_column(Text, nullable=False)
     related_field_ids: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    # The document the flag is about; null for engagement-wide flags (duplicates,
+    # expected documents, page quality). Cleared if the document is deleted.
+    document_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("documents.id", ondelete="SET NULL"), nullable=True,
+        index=True,
+    )
     resolved_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id"), nullable=True
     )

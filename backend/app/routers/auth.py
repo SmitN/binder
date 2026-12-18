@@ -89,6 +89,10 @@ async def login(
     if not verify_password(body.password, user.password_hash):
         await login_throttle.record_failure(body.email)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid email or password")
+    if user.disabled_at is not None:
+        # Same message as a wrong password: only someone who already holds the
+        # password gets this far, and they learn nothing new.
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid email or password")
     await login_throttle.clear(body.email)
 
     access_token = create_access_token(user_id=user.id, firm_id=user.firm_id, role=user.role.value)
@@ -126,6 +130,8 @@ async def refresh(
     user = await get_user(session, firm_id, user_id)
     if user is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "user not found")
+    if user.disabled_at is not None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "account disabled")
 
     # Revocation check: logout / admin revoke-sessions bump token_version, which
     # invalidates every refresh token minted before that point in one shot. Access

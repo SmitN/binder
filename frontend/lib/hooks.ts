@@ -72,22 +72,3 @@ export function useUsers() {
 }
 
 
-/**
- * field id → document id for an engagement, so a flag's related_field_ids can
- * link to the document review page. There's no engagement-wide fields endpoint,
- * so this loads each document that has fields (only when `enabled`).
- */
-export function useFieldDocumentIndex(engagementId: string, enabled: boolean) {
-  const { data: docs } = useSWR<DocumentOut[]>(enabled ? `/api/engagements/${engagementId}/documents` : null);
-  const ids = useMemo(() => (docs ?? []).filter((d) => d.field_count > 0).map((d) => d.id), [docs]);
-  const { data } = useSWR(
-    enabled && docs ? ["field-document-index", engagementId, ...ids] : null,
-    () => Promise.all(ids.map((id) => api<DocumentDetail>(`/api/documents/${id}`))),
-    { revalidateOnFocus: false },
-  );
-  return useMemo(() => {
-    const map = new Map<string, string>();
-    for (const d of data ?? []) for (const f of d.fields) map.set(f.id, d.id);
-    return map;
-  }, [data]);
-}

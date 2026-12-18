@@ -472,3 +472,21 @@ async def test_field_correction_reruns_validation(
     assert resp.status_code == 200
     flags = (await client.get(flags_url, headers=admin.headers)).json()
     assert not [f for f in flags if f["rule_key"] == "w2_ss_tax_ratio"]
+
+
+async def test_flags_carry_their_document_id(
+    client: AsyncClient, db_session: AsyncSession, admin: AuthedUser
+) -> None:
+    from app.jobs.validate import revalidate_engagement
+
+    eng = await make_engagement(db_session, admin.firm_id)
+    # Box 4 far from 6.2% of Box 3: a field-level flag on this document.
+    fields = dict(W2_FIELDS, ss_tax=("9.00", 0.95))
+    doc, _ = await add_document(db_session, None, eng, fields=fields)
+    await revalidate_engagement(db_session, admin.firm_id, eng.engagement.id)
+    await db_session.flush()
+    flags = (
+        await client.get(f"/api/engagements/{eng.engagement.id}/flags", headers=admin.headers)
+    ).json()
+    ratio = [f for f in flags if f["rule_key"] == "w2_ss_tax_ratio"]
+    assert ratio and all(f["document_id"] == str(doc.id) for f in ratio)

@@ -19,6 +19,7 @@ import type {
   Role,
   TokenResponse,
   UploadOut,
+  UserOut,
 } from "@/lib/types";
 
 export class ApiError extends Error {
@@ -234,6 +235,8 @@ export const auth = {
   invite: (email: string, role: Role) =>
     api<InviteResponse>("/api/users/invite", { method: "POST", body: { email, role } }),
   revokeSessions: (userId: string) => api<{ detail: string }>(`/api/users/${userId}/revoke-sessions`, { method: "POST" }),
+  deactivate: (userId: string) => api<UserOut>(`/api/users/${userId}/deactivate`, { method: "POST" }),
+  reactivate: (userId: string) => api<UserOut>(`/api/users/${userId}/reactivate`, { method: "POST" }),
 };
 
 export const clients = {

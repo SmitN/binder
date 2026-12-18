@@ -12,6 +12,7 @@ class FlagOut(BaseModel):
     severity: FlagSeverity
     message: str
     related_field_ids: list[UUID]
+    document_id: UUID | None  # the document the flag is about; null if engagement-wide
     resolved_by: UUID | None
     resolution_note: str | None
 

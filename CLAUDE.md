@@ -19,7 +19,7 @@ AI prep workbench for small CPA firms (1–10 people). Client tax-document shoeb
 
 ## Data model (authoritative)
 firms(id, name, created_at)
-users(id, firm_id, email [globally unique, stored lowercase], password_hash, role[admin|preparer], token_version [default 0, refresh-token revocation])
+users(id, firm_id, email [globally unique, stored lowercase], password_hash, role[admin|preparer], token_version [default 0, refresh-token revocation], disabled_at nullable [admin deactivation])
 clients(id, firm_id, display_name, external_ref, ssn_last4)
 engagements(id, firm_id, client_id, tax_year [unique per client], status[intake|processing|review|complete], created_at)
 uploads(id, firm_id, engagement_id, uploaded_by[user|client_link], original_filename, s3_key, mime, status[received|processing|processed|needs_password|failed], created_at)
@@ -27,7 +27,7 @@ pages(id, firm_id, upload_id, page_number, s3_image_key, rotation_applied, quali
 documents(id, firm_id, engagement_id, doc_type, payer_name, tax_year_detected, page_ids jsonb, status[classified|extracted|verified|rejected], confidence)
 fields(id, firm_id, document_id, field_key, value_raw, value_normalized, confidence, source_page_id, bbox_norm jsonb nullable, verified_by nullable, verified_at nullable, corrected_value nullable)
 expected_documents(id, firm_id, engagement_id, doc_type, payer_name, source[prior_year|manual], status[expected|received|waived])
-flags(id, firm_id, engagement_id, rule_key, severity[info|warn|error], message, related_field_ids jsonb, resolved_by nullable, resolution_note nullable)
+flags(id, firm_id, engagement_id, rule_key, severity[info|warn|error], message, related_field_ids jsonb, document_id nullable [the document the flag is about; null = engagement-wide], resolved_by nullable, resolution_note nullable)
 audit_log(id, firm_id, user_id [null = system], action, entity_type, entity_id, before jsonb, after jsonb, ts) — every engagement status change is logged (action=engagement_status_change, after.trigger)
 llm_calls(id, firm_id, engagement_id nullable, purpose, model, input_tokens, output_tokens, latency_ms, ts)
 invites(id, firm_id, email [stored lowercase], role[admin|preparer], token_hash [unique, sha256 of raw token — raw token never persisted], invited_by, expires_at, accepted_at nullable, created_at)
@@ -81,6 +81,13 @@ Classification rule: when uncertain between two types, choose OTHER. Never inven
   don't build that speculatively; the tests
   (`test_access_token_still_valid_after_*_until_expiry`) lock in the current
   behavior so this doesn't regress silently.
+- Deactivation is the "kill now" for a person who should lose access (departed
+  employee, lost laptop): `POST /api/users/{id}/deactivate` (admin only, never
+  yourself, firm_id-scoped, audited as `deactivate_user`) sets `users.disabled_at`
+  and bumps `token_version`. Login (same generic 401), refresh and `current_user`
+  all reject a disabled user, so it is immediate, access tokens included.
+  `POST /api/users/{id}/reactivate` undoes it. Rows are never deleted: names stay
+  on verified fields and in the audit log.
 - `current_user` (app/dependencies.py) is the ONLY source of firm_id for protected
   routes — it re-fetches the user via a firm_id-scoped repo lookup keyed on the
   token's (firm_id, user_id) pair, so a tampered or stale firm_id claim simply

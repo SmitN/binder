@@ -62,6 +62,7 @@ class UserOut(BaseModel):
     id: UUID
     email: str
     role: UserRole
+    disabled_at: datetime | None = None
 
 
 class MeOut(BaseModel):

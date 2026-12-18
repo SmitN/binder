@@ -669,7 +669,7 @@ async def test_list_users_returns_only_own_firm(client: AsyncClient) -> None:
     resp = await client.get("/api/users", headers=_auth_headers(token_a))
     assert resp.status_code == 200
     assert [u["email"] for u in resp.json()] == ["a-admin@example.com"]
-    assert set(resp.json()[0]) == {"id", "email", "role"}
+    assert set(resp.json()[0]) == {"id", "email", "role", "disabled_at"}
 
 
 async def test_list_users_requires_auth(client: AsyncClient) -> None:

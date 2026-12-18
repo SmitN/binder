@@ -25,7 +25,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ApiError, flags as flagsApi } from "@/lib/api";
 import { SEVERITY, SEVERITY_ORDER, plural } from "@/lib/format";
-import { useFieldDocumentIndex, useUsers } from "@/lib/hooks";
+import { useUsers } from "@/lib/hooks";
 import type { FlagOut } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -36,8 +36,6 @@ export function FlagsTab({ engagement, readOnly, refreshEngagement }: WorkspaceP
   );
   const { nameOf } = useUsers();
   const [resolving, setResolving] = useState<FlagOut | null>(null);
-  const hasFieldFlags = (data ?? []).some((f) => f.related_field_ids.length > 0);
-  const docOfField = useFieldDocumentIndex(engagement.id, hasFieldFlags);
 
   if (error) return <p className="text-sm text-danger">{error instanceof ApiError ? error.detail : "Couldn't load flags."}</p>;
   if (isLoading)
@@ -81,9 +79,9 @@ export function FlagsTab({ engagement, readOnly, refreshEngagement }: WorkspaceP
             const sev = SEVERITY[f.severity];
             const isResolved = !!f.resolved_by;
             const fieldId = f.related_field_ids[0];
-            const docId = fieldId ? docOfField.get(fieldId) : undefined;
-            const reviewHref = docId
-              ? `/engagements/${engagement.id}/documents/${docId}?field=${encodeURIComponent(fieldId)}`
+            const reviewHref = f.document_id
+              ? `/engagements/${engagement.id}/documents/${f.document_id}` +
+                (fieldId ? `?field=${encodeURIComponent(fieldId)}` : "")
               : null;
             return (
               <li key={f.id} className={cn("flex items-start gap-4 px-4 py-3", isResolved && "bg-muted/30")}>
@@ -119,7 +117,7 @@ export function FlagsTab({ engagement, readOnly, refreshEngagement }: WorkspaceP
                   {reviewHref && (
                     <Button asChild size="sm" variant="ghost">
                       <Link href={reviewHref}>
-                        Go to field <ArrowRight aria-hidden />
+                        {fieldId ? "Go to field" : "Open document"} <ArrowRight aria-hidden />
                       </Link>
                     </Button>
                   )}

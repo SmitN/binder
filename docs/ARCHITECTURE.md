@@ -271,6 +271,15 @@ From docs/PRODUCT.md §9. Where these conflict with earlier sections, these win.
     `action="engagement_status_change"`, `after={"status", "trigger"}`, `user_id` NULL
     for system triggers (`upload`, `unlock`, `retry`, `delete_upload`, `pipeline`).
 13. **`GET /api/auth/me`** → `{id, email, role, firm_id, firm_name}`.
+14. **User deactivation** (owner-approved data-model change): `users.disabled_at`;
+    `POST /api/users/{id}/deactivate` and `/reactivate` (admin, audited). See CLAUDE.md
+    Auth. `UserOut` gains `disabled_at`.
+15. **`flags.document_id`** (owner-approved data-model change): set by validation for
+    document-level rules (field checks, cross-box arithmetic, required boxes,
+    classified_other, tax_year_mismatch); null for engagement-wide rules (duplicates,
+    expected documents, page quality). Not part of the flag's upsert identity;
+    back-filled on existing flags by the migration and the next validation run.
+    `FlagOut` gains `document_id`; the Flags tab links through it.
 
 ## As built (details the sections above leave open)
 
