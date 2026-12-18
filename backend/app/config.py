@@ -25,6 +25,9 @@ class Settings(BaseSettings):
     llm_provider: Literal["fake", "anthropic"] = "fake"
     llm_model: str = "claude-opus-5-5"
     max_upload_mb: int = 50
+    # Open self-serve firm registration. Turn off for a pilot: firms are then
+    # created by an operator, and new users join by invite only.
+    allow_signup: bool = True
     jwt_secret_key: str
     # Controls the refresh cookie's Secure flag: only "production" gets Secure=True.
     # Local dev over plain http://localhost can't set Secure cookies.

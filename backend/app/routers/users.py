@@ -6,16 +6,17 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_db
-from app.dependencies import CurrentUser, require_role
+from app.dependencies import CurrentUser, current_user, require_role
 from app.models.enums import UserRole
 from app.repos.audit_log import create_audit_log_entry
 from app.repos.invites import create_invite, get_invite_by_token_hash, mark_invite_accepted
-from app.repos.users import bump_token_version, create_user, get_user_by_email
+from app.repos.users import bump_token_version, create_user, get_user_by_email, list_users
 from app.schemas.auth import (
     AcceptInviteRequest,
     InviteRequest,
     InviteResponse,
     TokenResponse,
+    UserOut,
 )
 from app.services.auth import (
     INVITE_TOKEN_TTL,
@@ -28,6 +29,17 @@ from app.services.auth import (
 )
 
 router = APIRouter()
+
+
+@router.get("", response_model=list[UserOut])
+async def list_firm_users(
+    session: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(current_user),
+) -> list[UserOut]:
+    users = await list_users(session, user.firm_id)
+    return [
+        UserOut(id=u.id, email=u.email, role=u.role) for u in sorted(users, key=lambda u: u.email)
+    ]
 
 
 @router.post("/invite", response_model=InviteResponse, status_code=status.HTTP_201_CREATED)

@@ -656,3 +656,30 @@ async def test_login_unknown_email_still_runs_password_verification(
     # One real argon2 verification ran, against a genuine argon2 hash.
     assert len(calls) == 1
     assert calls[0].startswith("$argon2")
+
+
+# --- team listing and signup switch ------------------------------------------
+
+
+async def test_list_users_returns_only_own_firm(client: AsyncClient) -> None:
+    token_a = await _register_firm(client, firm_name="A", email="a-admin@example.com", password=STRONG_PASSWORD)
+    await _register_firm(client, firm_name="B", email="b-admin@example.com", password=STRONG_PASSWORD)
+    resp = await client.get("/api/users", headers=_auth_headers(token_a))
+    assert resp.status_code == 200
+    assert [u["email"] for u in resp.json()] == ["a-admin@example.com"]
+    assert set(resp.json()[0]) == {"id", "email", "role"}
+
+
+async def test_list_users_requires_auth(client: AsyncClient) -> None:
+    assert (await client.get("/api/users")).status_code == 401
+
+
+async def test_register_firm_blocked_when_signup_disabled(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "allow_signup", False)
+    resp = await client.post(
+        "/api/auth/register-firm",
+        json={"firm_name": "X", "admin_email": "x@example.com", "admin_password": STRONG_PASSWORD},
+    )
+    assert resp.status_code == 403

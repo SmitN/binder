@@ -1,10 +1,11 @@
 from collections.abc import Sequence
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.client import Client
-from app.repos._base import get_scoped, list_scoped
+from app.repos._base import get_scoped
 
 
 async def create_client(
@@ -31,4 +32,5 @@ async def get_client(session: AsyncSession, firm_id: UUID, client_id: UUID) -> C
 
 
 async def list_clients(session: AsyncSession, firm_id: UUID) -> Sequence[Client]:
-    return await list_scoped(session, Client, firm_id)
+    stmt = select(Client).where(Client.firm_id == firm_id).order_by(Client.display_name, Client.id)
+    return (await session.execute(stmt)).scalars().all()

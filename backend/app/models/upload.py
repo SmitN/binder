@@ -1,6 +1,7 @@
+import datetime as dt
 import uuid
 
-from sqlalchemy import ForeignKey, String
+from sqlalchemy import DateTime, ForeignKey, String, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -21,4 +22,7 @@ class Upload(FirmScopedMixin, Base):
     mime: Mapped[str] = mapped_column(String, nullable=False)
     status: Mapped[UploadStatus] = mapped_column(
         UPLOAD_STATUS_ENUM, nullable=False, default=UploadStatus.RECEIVED
+    )
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
     )

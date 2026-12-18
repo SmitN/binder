@@ -231,3 +231,35 @@ ruff check app tests
 mypy app
 ```
 Don't `pip install` into the shared venv; ask the lead for new dependencies.
+
+## Contract changes after product review (supersede the sections above)
+
+From docs/PRODUCT.md §9. Where these conflict with earlier sections, these win.
+
+1. **Re-runs keep human work.** Pipeline stages match regenerated documents to existing
+   ones by exact `page_ids`; unchanged documents keep their fields (incl. verification
+   and corrections). Human-resolved flags are never deleted; unresolved flags whose rule
+   no longer fires are deleted on re-validation.
+2. **Blank vs unreadable.** Extraction reports per-field `present | blank | unreadable`.
+   Rows are stored for `present` and `unreadable` (`value_raw=""`, confidence 0) only.
+   `DocumentDetail.missing_fields` lists schema boxes without a row. A required box that
+   is blank/unreadable raises `required_missing`. `corrected_value=""` = confirmed blank.
+3. **Low confidence < 0.7** everywhere (`validation.LOW_CONFIDENCE_THRESHOLD`).
+4. **Verify-all** (`POST /documents/{id}/verify`) is 409 until every low-confidence or
+   flagged field has been verified individually.
+5. **PATCH /documents/{id}** accepts `{payer_name}` alone (keeps fields).
+6. **Completed engagements are read-only.** Mutations call
+   `app.services.guards.require_editable_engagement` (404/409). Manual status changes:
+   `review → complete` (any role, subject to the completion check) and
+   `complete → review` (admin only). Others are system-driven.
+7. **`DELETE /api/uploads/{id}`** (admin, 204): removes the upload, its pages, derived
+   documents/fields/flags and all its storage objects; audit-logged without filename.
+8. Uploads in `needs_password`/`failed` keep the engagement `processing`;
+   `EngagementDetail.counts.uploads_needing_attention`.
+9. **`GET /api/users`** → `[{id, email, role}]` for the caller's firm.
+10. **`ALLOW_SIGNUP`** (default true for dev): when false, `register-firm` → 403.
+11. Workpaper masks SSNs (`***-**-1234`); filenames end `_DRAFT` / `_FINAL`; binder cover
+    lists still-missing expected documents.
+
+Deferred (data-model change, needs the owner's call): `llm_calls.engagement_id` for cost
+per engagement, and audit rows for system status transitions (time-to-review-ready).

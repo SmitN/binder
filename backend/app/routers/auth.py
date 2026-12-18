@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.db import get_db
 from app.dependencies import CurrentUser, current_user
 from app.models.enums import UserRole
@@ -32,6 +33,8 @@ async def register_firm(
     response: Response,
     session: AsyncSession = Depends(get_db),
 ) -> TokenResponse:
+    if not get_settings().allow_signup:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "self-serve signup is disabled")
     if await get_user_by_email(session, body.admin_email) is not None:
         raise HTTPException(status.HTTP_409_CONFLICT, "email already registered")
 
