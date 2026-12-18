@@ -16,6 +16,7 @@ async def create_llm_call(
     input_tokens: int,
     output_tokens: int,
     latency_ms: int,
+    engagement_id: UUID | None = None,
 ) -> LlmCall:
     call = LlmCall(
         firm_id=firm_id,
@@ -24,6 +25,7 @@ async def create_llm_call(
         input_tokens=input_tokens,
         output_tokens=output_tokens,
         latency_ms=latency_ms,
+        engagement_id=engagement_id,
     )
     session.add(call)
     await session.flush()

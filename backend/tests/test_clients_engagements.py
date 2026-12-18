@@ -303,12 +303,12 @@ async def test_complete_requires_verified_docs_and_resolved_errors(
     entries = [
         e
         for e in await list_audit_log(db_session, admin.firm_id)
-        if e.action == "engagement_status_change"
+        if e.action == "engagement_status_change" and e.user_id is not None
     ]
     assert len(entries) == 1
     assert entries[0].entity_id == eng
     assert entries[0].before == {"status": "review"}
-    assert entries[0].after == {"status": "complete"}
+    assert entries[0].after == {"status": "complete", "trigger": "manual"}
     assert entries[0].user_id == admin.user_id
 
 

@@ -28,8 +28,8 @@ documents(id, firm_id, engagement_id, doc_type, payer_name, tax_year_detected, p
 fields(id, firm_id, document_id, field_key, value_raw, value_normalized, confidence, source_page_id, bbox_norm jsonb nullable, verified_by nullable, verified_at nullable, corrected_value nullable)
 expected_documents(id, firm_id, engagement_id, doc_type, payer_name, source[prior_year|manual], status[expected|received|waived])
 flags(id, firm_id, engagement_id, rule_key, severity[info|warn|error], message, related_field_ids jsonb, resolved_by nullable, resolution_note nullable)
-audit_log(id, firm_id, user_id, action, entity_type, entity_id, before jsonb, after jsonb, ts)
-llm_calls(id, firm_id, purpose, model, input_tokens, output_tokens, latency_ms, ts)
+audit_log(id, firm_id, user_id [null = system], action, entity_type, entity_id, before jsonb, after jsonb, ts) — every engagement status change is logged (action=engagement_status_change, after.trigger)
+llm_calls(id, firm_id, engagement_id nullable, purpose, model, input_tokens, output_tokens, latency_ms, ts)
 invites(id, firm_id, email [stored lowercase], role[admin|preparer], token_hash [unique, sha256 of raw token — raw token never persisted], invited_by, expires_at, accepted_at nullable, created_at)
 
 ## Doc-type taxonomy (closed set — never add without instruction)

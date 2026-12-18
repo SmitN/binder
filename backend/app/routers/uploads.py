@@ -23,7 +23,7 @@ from app.models.engagement import Engagement
 from app.models.enums import EngagementStatus, UploadedBy, UploadStatus, UserRole
 from app.models.upload import Upload
 from app.repos.audit_log import create_audit_log_entry
-from app.repos.engagements import get_engagement
+from app.repos.engagements import change_engagement_status, get_engagement
 from app.repos.pages import count_pages_by_upload, delete_pages_for_upload
 from app.repos.uploads import create_upload, delete_upload, get_upload, list_uploads_by_engagement
 from app.schemas.uploads import MAX_PASSWORD_LENGTH, UnlockRequest, UploadOut
@@ -92,11 +92,14 @@ async def _accept(files: Sequence[UploadFile]) -> list[_AcceptedFile]:
     return accepted
 
 
-def _mark_processing(engagement: Engagement) -> None:
+async def _mark_processing(session: AsyncSession, engagement: Engagement, trigger: str) -> None:
     # Any upload that hasn't been through the pipeline holds the engagement in
-    # processing; the validate stage moves it on to review.
+    # processing; the validate stage moves it on to review. A system transition
+    # (user_id=None) even though a user's action caused it.
     if engagement.status in (EngagementStatus.INTAKE, EngagementStatus.REVIEW):
-        engagement.status = EngagementStatus.PROCESSING
+        await change_engagement_status(
+            session, engagement, EngagementStatus.PROCESSING, user_id=None, trigger=trigger
+        )
 
 
 async def _upload_or_404(session: AsyncSession, user: CurrentUser, upload_id: UUID) -> Upload:
@@ -143,7 +146,7 @@ async def create_uploads_route(
                 mime=imaging.MIME_BY_KIND[item.kind],
             )
         )
-    _mark_processing(engagement)
+    await _mark_processing(session, engagement, "upload")
     await session.commit()
 
     # Enqueue only after commit so the worker can see the rows.
@@ -193,7 +196,7 @@ async def unlock_upload_route(
     # Overwrite the original: the encrypted copy is useless to every later stage.
     storage.put_bytes(upload.s3_key, decrypted, imaging.MIME_BY_KIND[imaging.FileKind.PDF])
     upload.status = UploadStatus.RECEIVED
-    _mark_processing(engagement)
+    await _mark_processing(session, engagement, "unlock")
     await session.commit()
     queue.enqueue(ingest_job, str(user.firm_id), str(upload.id))
     return _upload_out(upload)
@@ -210,7 +213,7 @@ async def retry_upload_route(
     if upload.status is not UploadStatus.FAILED:
         raise HTTPException(status.HTTP_409_CONFLICT, "only a failed upload can be retried")
     upload.status = UploadStatus.RECEIVED
-    _mark_processing(engagement)
+    await _mark_processing(session, engagement, "retry")
     await session.commit()
     queue.enqueue(ingest_job, str(user.firm_id), str(upload.id))
     return _upload_out(upload)
@@ -248,7 +251,9 @@ async def delete_upload_route(
     )
     remaining = await list_uploads_by_engagement(session, admin.firm_id, engagement_id)
     if not remaining and engagement.status is EngagementStatus.PROCESSING:
-        engagement.status = EngagementStatus.INTAKE
+        await change_engagement_status(
+            session, engagement, EngagementStatus.INTAKE, user_id=None, trigger="delete_upload"
+        )
     await session.commit()
 
     delete_objects(

@@ -21,6 +21,7 @@ from app.models.flag import Flag
 from app.models.page import Page
 from app.models.upload import Upload
 from app.repos._base import get_scoped, list_scoped
+from app.repos.audit_log import create_audit_log_entry
 
 
 @dataclass(frozen=True)
@@ -114,13 +115,49 @@ async def list_engagement_rows(
     return [EngagementRow(row[0], row[1]) for row in (await session.execute(stmt)).all()]
 
 
+async def change_engagement_status(
+    session: AsyncSession,
+    engagement: Engagement,
+    status: EngagementStatus,
+    *,
+    user_id: UUID | None,
+    trigger: str,
+) -> bool:
+    """The only way an engagement's status changes. Writes an audit_log row for
+    every real change, so status history (e.g. time from first upload to
+    review-ready) can be read from audit_log. ``user_id=None`` marks a system
+    transition; ``trigger`` says what caused it (e.g. "upload", "pipeline",
+    "manual"). Returns False when the status was already ``status``."""
+    before = engagement.status
+    if before == status:
+        return False
+    engagement.status = status
+    await create_audit_log_entry(
+        session,
+        engagement.firm_id,
+        user_id=user_id,
+        action="engagement_status_change",
+        entity_type="engagement",
+        entity_id=engagement.id,
+        before={"status": before.value},
+        after={"status": status.value, "trigger": trigger},
+    )
+    return True
+
+
 async def set_engagement_status(
-    session: AsyncSession, firm_id: UUID, engagement_id: UUID, status: EngagementStatus
+    session: AsyncSession,
+    firm_id: UUID,
+    engagement_id: UUID,
+    status: EngagementStatus,
+    *,
+    user_id: UUID | None = None,
+    trigger: str = "pipeline",
 ) -> Engagement | None:
     engagement = await get_scoped(session, Engagement, firm_id, engagement_id)
     if engagement is None:
         return None
-    engagement.status = status
+    await change_engagement_status(session, engagement, status, user_id=user_id, trigger=trigger)
     await session.flush()
     return engagement
 

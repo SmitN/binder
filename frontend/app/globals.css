@@ -1,3 +1,66 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+@layer base {
+  :root {
+    /* Neutral slate palette with one restrained accent (deep teal-blue). */
+    --background: 210 20% 98%;
+    --foreground: 222 47% 11%;
+    --card: 0 0% 100%;
+    --card-foreground: 222 47% 11%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 222 47% 11%;
+    --primary: 205 75% 30%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 214 32% 94%;
+    --secondary-foreground: 222 47% 15%;
+    --muted: 214 32% 95%;
+    --muted-foreground: 215 19% 35%;
+    --accent: 210 40% 94%;
+    --accent-foreground: 222 47% 11%;
+    --destructive: 0 72% 42%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 214 28% 87%;
+    --input: 214 28% 80%;
+    --ring: 205 75% 38%;
+    --radius: 0.5rem;
+    --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial;
+
+    /* Status (meaning only). Text variants meet WCAG AA on their muted bg. */
+    --draft: 32 95% 30%;
+    --draft-foreground: 0 0% 100%;
+    --draft-muted: 43 96% 93%;
+    --verified: 152 65% 24%;
+    --verified-foreground: 0 0% 100%;
+    --verified-muted: 145 60% 93%;
+    --warn: 32 95% 30%;
+    --warn-foreground: 0 0% 100%;
+    --warn-muted: 43 96% 93%;
+    --danger: 0 72% 38%;
+    --danger-foreground: 0 0% 100%;
+    --danger-muted: 0 86% 95%;
+    --info: 215 60% 35%;
+    --info-foreground: 0 0% 100%;
+    --info-muted: 214 90% 95%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-feature-settings: "cv11", "ss01";
+  }
+  :focus-visible {
+    @apply outline-none ring-2 ring-ring ring-offset-2 ring-offset-background;
+  }
+}
+
+@layer utilities {
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}

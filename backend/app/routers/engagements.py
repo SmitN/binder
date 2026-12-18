@@ -9,9 +9,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db import get_db
 from app.dependencies import CurrentUser, current_user
 from app.models.enums import EngagementStatus, UserRole
-from app.repos.audit_log import create_audit_log_entry
 from app.repos.engagements import (
     EngagementRow,
+    change_engagement_status,
     count_open_error_flags,
     count_unverified_documents,
     engagement_counts,
@@ -112,16 +112,8 @@ async def update_engagement_route(
             status.HTTP_409_CONFLICT, f"cannot move an engagement from {before} to {body.status}"
         )
 
-    engagement.status = body.status
-    await create_audit_log_entry(
-        session,
-        user.firm_id,
-        user_id=user.user_id,
-        action="engagement_status_change",
-        entity_type="engagement",
-        entity_id=engagement.id,
-        before={"status": before.value},
-        after={"status": body.status.value},
+    await change_engagement_status(
+        session, engagement, body.status, user_id=user.user_id, trigger="manual"
     )
     await session.commit()
     return engagement_out(row)
