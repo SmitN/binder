@@ -11,6 +11,7 @@ from app.models.engagement import Engagement
 from app.models.enums import (
     DocType,
     DocumentStatus,
+    EngagementStatus,
     ExpectedDocumentSource,
     ExpectedDocumentStatus,
 )
@@ -30,6 +31,7 @@ from app.schemas.expected_documents import (
     ExpectedDocumentPatch,
 )
 from app.services.guards import require_editable_engagement
+from app.services.review import revalidate
 
 router = APIRouter(tags=["expected-documents"])
 
@@ -99,7 +101,7 @@ async def create_expected(
     session: AsyncSession = Depends(get_db),
     user: CurrentUser = Depends(current_user),
 ) -> ExpectedDocumentOut:
-    await require_editable_engagement(session, user.firm_id, engagement_id)
+    engagement = await require_editable_engagement(session, user.firm_id, engagement_id)
     existing = await list_expected_documents_by_engagement(session, user.firm_id, engagement_id)
     if _key(body.doc_type, body.payer_name) in {_key(r.doc_type, r.payer_name) for r in existing}:
         raise HTTPException(status.HTTP_409_CONFLICT, "that document is already expected")
@@ -112,6 +114,7 @@ async def create_expected(
         source=ExpectedDocumentSource.MANUAL,
     )
     await _audit_created(session, user, row)
+    await _revalidate_if_reviewing(session, user, engagement)
     await session.commit()
     return ExpectedDocumentOut.model_validate(row)
 
@@ -126,7 +129,7 @@ async def patch_expected(
     row = await get_expected_document(session, user.firm_id, expected_document_id)
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "expected document not found")
-    await require_editable_engagement(session, user.firm_id, row.engagement_id)
+    engagement = await require_editable_engagement(session, user.firm_id, row.engagement_id)
     if row.status == ExpectedDocumentStatus.RECEIVED:
         # "received" is set by validation when a matching document arrives.
         raise HTTPException(status.HTTP_409_CONFLICT, "document already received")
@@ -145,6 +148,8 @@ async def patch_expected(
             before=before,
             after=_snapshot(row),
         )
+        # Waiving (or un-waiving) changes whether expected_missing fires.
+        await _revalidate_if_reviewing(session, user, engagement)
     await session.commit()
     return ExpectedDocumentOut.model_validate(row)
 
@@ -187,8 +192,20 @@ async def copy_from_prior_year(
         )
         await _audit_created(session, user, row)
         created.append(row)
+    if created:
+        await _revalidate_if_reviewing(session, user, engagement)
     await session.commit()
     return [ExpectedDocumentOut.model_validate(row) for row in _sorted(created)]
+
+
+async def _revalidate_if_reviewing(
+    session: AsyncSession, user: CurrentUser, engagement: Engagement
+) -> None:
+    """Expectation changes decide whether expected_missing fires. Before review the
+    pipeline's own validate stage will run anyway, and an engagement still in intake
+    shouldn't fill its flag list with documents that simply haven't been uploaded."""
+    if engagement.status == EngagementStatus.REVIEW:
+        await revalidate(session, user.firm_id, engagement.id)
 
 
 async def _prior_engagement(

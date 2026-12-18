@@ -8,19 +8,20 @@ from datetime import datetime
 from typing import Any
 
 from openpyxl import Workbook
-from openpyxl.styles import Font
+from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
 
 from app.models.enums import DocType
 from app.services.export_bundle import ColumnSpec, ExportBundle, ExportDocument, ExportField
-from app.services.review import is_masked_kind, mask_value, parse_decimal
+from app.services.review import mask_value, parse_decimal, should_mask
 
 CURRENCY_FORMAT = "#,##0.00;[Red]-#,##0.00"
 PERCENT_FORMAT = "0.00"
 DATETIME_FORMAT = "yyyy-mm-dd hh:mm"
 _NUMERIC_KINDS = {"money", "percent"}
 _BOLD = Font(bold=True)
+_UNVERIFIED_FILL = PatternFill("solid", fgColor="FFF2CC")
 
 
 def _append(sheet: Worksheet, row: Sequence[Any]) -> None:
@@ -62,7 +63,8 @@ def _naive_utc(value: datetime | None) -> datetime | None:
 
 def _summary(sheet: Worksheet, bundle: ExportBundle) -> None:
     sheet.title = "Summary"
-    _header(sheet, ["Item", "Value"], [28, 48])
+    # The status is in the very first cell, so nobody mistakes a draft for final.
+    _header(sheet, [f"Workpaper ({bundle.label})", "Value"], [28, 48])
     rows: list[tuple[str, Any]] = [
         ("Client", bundle.client_display_name),
         ("Tax year", bundle.tax_year),
@@ -78,6 +80,7 @@ def _summary(sheet: Worksheet, bundle: ExportBundle) -> None:
         ("Open flags", bundle.open_flags),
         ("Open error flags", bundle.open_error_flags),
         ("Expected documents missing", len(bundle.missing_expected)),
+        ("Shaded values", "AI draft, not yet verified by a person"),
     ]
     for label, value in rows:
         _append(sheet, [label, value])
@@ -97,6 +100,9 @@ def _doc_type_sheet(sheet: Worksheet, bundle: ExportBundle, doc_type: DocType) -
         _append(sheet, _fixed_cells(document) + [_cell(by_key.get(c.key), c) for c in columns])
         for col_index, column in enumerate(columns, start=len(fixed) + 1):
             cell = sheet.cell(row=row_index, column=col_index)
+            source = by_key.get(column.key)
+            if source is not None and source.verified_at is None:
+                cell.fill = _UNVERIFIED_FILL  # an AI draft no human has checked
             if isinstance(cell.value, float):
                 cell.number_format = PERCENT_FORMAT if column.kind == "percent" else CURRENCY_FORMAT
 
@@ -113,7 +119,7 @@ def _fixed_cells(document: ExportDocument) -> list[Any]:
 def _cell(field: ExportField | None, column: ColumnSpec) -> Any:
     if field is None or field.value is None or field.value == "":
         return None
-    if is_masked_kind(column.kind):
+    if should_mask(column.kind, field.value):
         return mask_value(field.value)
     if column.kind in _NUMERIC_KINDS:
         number = parse_decimal(field.value)
@@ -166,7 +172,7 @@ def _verification(sheet: Worksheet, bundle: ExportBundle) -> None:
                     document.payer_name or "",
                     str(document.id),
                     field.label,
-                    field.verified_by_email or "",
+                    (field.verified_by_email or "") if field.verified_at else "unverified",
                     _naive_utc(field.verified_at),
                     "yes" if field.corrected else "no",
                 ],

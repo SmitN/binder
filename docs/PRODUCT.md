@@ -214,7 +214,8 @@ always returns **404**. Every human change writes `audit_log`.
 - AC1 Given the client has a 2024 engagement with documents (W2 "Acme Corp", 1099-INT
   "First Bank"), when I `POST .../2025-engagement/expected-documents/from-prior-year`,
   then two `prior_year` expectations are created; calling it twice doesn't duplicate.
-- AC2 No prior engagement → 200 with `[]` and the UI says "No prior year on file".
+- AC2 No prior engagement → 404 "no prior-year engagement for this client" (distinguishes it
+  from "nothing new to copy", which is 201 `[]`) and the UI says "No prior year on file".
 - AC3 I can add a manual expectation `{doc_type:"1098"}` and waive one
   (`status:"waived"`), and un-waive it.
 - AC4 Decision: an expectation is `received` when a non-rejected document has the same

@@ -98,6 +98,7 @@ class ExportBundle:
     flags: list[ExportFlag]
     columns: dict[DocType, list[ColumnSpec]] = field(default_factory=dict)
     missing_expected: list[str] = field(default_factory=list)  # "1099-INT - Payer" labels
+    rejected: list[str] = field(default_factory=list)  # same labels, rejected documents
 
     @property
     def label(self) -> str:
@@ -160,6 +161,13 @@ async def load_export_bundle(
         flags=[_export_flag(flag) for flag in _sorted_flags(flags)],
         columns=_columns(export_docs),
         missing_expected=_missing_expected(expected, live),
+        rejected=[
+            f"{d.doc_type.value} - {d.payer_name or 'payer not read'}"
+            for d in sorted(
+                (d for d in documents if d.status == DocumentStatus.REJECTED),
+                key=lambda d: (_DOC_TYPE_ORDER[d.doc_type], d.payer_name or "", str(d.id)),
+            )
+        ],
     )
 
 

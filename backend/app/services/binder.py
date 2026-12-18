@@ -19,7 +19,7 @@ from reportlab.pdfgen.canvas import Canvas
 
 from app.models.enums import DocType
 from app.services.export_bundle import ExportBundle, ExportDocument, ExportField
-from app.services.review import is_masked_kind, mask_value
+from app.services.review import mask_value, should_mask
 from app.services.storage import Storage, StorageError
 
 PAGE_W, PAGE_H = letter
@@ -179,17 +179,28 @@ def _cover(w: _Writer) -> None:
         w.text(MARGIN, y, label, 100, BOLD)
         w.text(MARGIN + 110, y, value, PAGE_W - 2 * MARGIN - 110)
         y -= LINE + 3
+    # Both lists share the rest of the cover; each gets at least a few lines.
+    y = _cover_list(w, y, "Expected documents still missing", b.missing_expected,
+                    bottom=MARGIN + 40 + (4 * LINE + 20 if b.rejected else 0))
+    if b.rejected:
+        _cover_list(w, y, "Rejected documents (not in this binder)", b.rejected,
+                    bottom=MARGIN + 40)
+    w.end_page()
+
+
+def _cover_list(w: _Writer, y: float, title: str, labels: list[str], *, bottom: float) -> float:
     y -= 10
-    w.text(MARGIN, y, "Expected documents still missing", 300, BOLD)
+    w.text(MARGIN, y, title, 300, BOLD)
     y -= LINE
-    missing = b.missing_expected or ["None"]
-    for index, label in enumerate(missing):
-        if y < MARGIN + 40:
-            w.text(MARGIN + 10, y, f"... and {len(missing) - index} more", 300)
+    rows = labels or ["None"]
+    for index, label in enumerate(rows):
+        if y < bottom:
+            w.text(MARGIN + 10, y, f"... and {len(rows) - index} more", 300)
+            y -= LINE
             break
         w.text(MARGIN + 10, y, label, PAGE_W - 2 * MARGIN - 10)
         y -= LINE
-    w.end_page()
+    return y
 
 
 def _toc_pages(w: _Writer, entries: list[_TocEntry]) -> None:
@@ -270,7 +281,7 @@ _COLUMNS: list[tuple[str, float, Callable[[ExportField], str]]] = [
 def _display(field: ExportField) -> str:
     if field.value is None or field.value == "":
         return "(blank)"
-    return mask_value(field.value) if is_masked_kind(field.kind) else field.value
+    return mask_value(field.value) if should_mask(field.kind, field.value) else field.value
 
 
 def _field_summary(w: _Writer, document: ExportDocument) -> None:

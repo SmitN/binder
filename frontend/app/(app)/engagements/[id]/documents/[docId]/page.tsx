@@ -230,6 +230,20 @@ export default function ReviewPage({
     else toast.success("Nothing on this document needs a closer look");
   }, [nextWhere, needsLookField]);
 
+  // The server refuses verify-all (409) while any field still needs a look, so don't
+  // ask the reviewer to confirm something that can't happen: take them to the field.
+  const openVerifyAll = useCallback(() => {
+    const pending = fields.filter(needsLookField).length;
+    if (pending) {
+      toast.info(
+        `${plural(pending, "field")} ${pending === 1 ? "needs" : "need"} individual review before verify-all`,
+      );
+      jumpToNeedsLook();
+      return;
+    }
+    setVerifyAllOpen(true);
+  }, [fields, needsLookField, jumpToNeedsLook]);
+
   const verifyAll = useCallback(async () => {
     if (!doc) return;
     try {
@@ -295,7 +309,7 @@ export default function ReviewPage({
           break;
         case "V":
           // Same confirmation as the button: never bulk-verify on a keystroke alone.
-          if (!readOnly && canVerifyAll) setVerifyAllOpen(true);
+          if (!readOnly && canVerifyAll) openVerifyAll();
           break;
         case "f":
           jumpToNeedsLook();
@@ -326,7 +340,7 @@ export default function ReviewPage({
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selected, move, nextWhere, act, readOnly, doc, canVerifyAll, jumpToNeedsLook, toggleLegend]);
+  }, [selected, move, nextWhere, act, readOnly, doc, canVerifyAll, jumpToNeedsLook, toggleLegend, openVerifyAll]);
 
   if (error) {
     return (
@@ -380,7 +394,7 @@ export default function ReviewPage({
         )}
         <div className="ml-auto flex items-center gap-2">
           {canVerifyAll && (
-            <Button variant="outline" size="sm" onClick={() => setVerifyAllOpen(true)}>
+            <Button variant="outline" size="sm" onClick={openVerifyAll}>
               <CheckCheck aria-hidden />
               Verify all
             </Button>

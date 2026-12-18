@@ -77,11 +77,18 @@ async def get_engagement_route(
 async def _completion_blocker(
     session: AsyncSession, user: CurrentUser, engagement_id: UUID
 ) -> str | None:
-    if await count_unverified_documents(session, user.firm_id, engagement_id):
-        return "every non-rejected document must be verified"
-    if await count_open_error_flags(session, user.firm_id, engagement_id):
-        return "every error flag must be resolved"
-    return None
+    unverified = await count_unverified_documents(session, user.firm_id, engagement_id)
+    open_errors = await count_open_error_flags(session, user.firm_id, engagement_id)
+    blockers = []
+    if unverified:
+        noun = "document is" if unverified == 1 else "documents are"
+        blockers.append(f"{unverified} {noun} not verified yet")
+    if open_errors:
+        noun = "error flag is" if open_errors == 1 else "error flags are"
+        blockers.append(f"{open_errors} {noun} still open")
+    if not blockers:
+        return None
+    return "can't complete: " + " and ".join(blockers)
 
 
 @router.patch("/engagements/{engagement_id}", response_model=EngagementOut)

@@ -88,7 +88,9 @@ async def test_binder_draft(
     assert "Table of contents" in texts[1]
     assert "Box 4 is not 6.2% of Box 3" in texts[2]
     assert "***-**-6789" in texts[5] and "123-45-6789" not in texts[5]
-    assert "1099-DIV" not in "".join(texts)  # rejected documents stay out
+    # Rejected documents get no section, only a line on the cover.
+    assert "1099-DIV - Acme Corp" in texts[0]
+    assert "1099-DIV" not in "".join(texts[1:])
 
     outline = reader.outline
     titles = [item.title for item in outline if not isinstance(item, list)]
@@ -184,7 +186,7 @@ async def test_workpaper_draft(
 
     verification = list(wb["Verification"].iter_rows(min_row=2, values_only=True))
     assert len(verification) == len(W2_FIELDS)
-    assert all(not r[4] for r in verification)  # nobody verified anything yet
+    assert all(r[4] == "unverified" for r in verification)  # nobody verified anything yet
 
 
 async def test_workpaper_final_lists_verifier_email(

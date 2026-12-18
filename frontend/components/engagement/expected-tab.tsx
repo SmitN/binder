@@ -51,7 +51,11 @@ export function ExpectedTab({ engagement, readOnly, refreshEngagement }: Workspa
       await mutate();
       refreshEngagement();
     } catch (err) {
-      toastError(err);
+      if (err instanceof ApiError && err.status === 404) {
+        toast.info("No prior year on file for this client.");
+      } else {
+        toastError(err);
+      }
     } finally {
       setCopying(false);
     }

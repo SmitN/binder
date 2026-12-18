@@ -5,6 +5,7 @@ Pure functions over ORM rows wherever possible; the DB-touching helpers take the
 session and firm_id explicitly like the repos do.
 """
 
+import re
 from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
@@ -199,9 +200,16 @@ async def revalidate(session: AsyncSession, firm_id: UUID, engagement_id: UUID) 
 # --- export masking ------------------------------------------------------------
 
 
-def is_masked_kind(kind: str | None) -> bool:
-    """SSNs are masked in exports; EINs are business identifiers and shown in full."""
-    return kind == "ssn"
+_EIN_SHAPE = re.compile(r"^\s*\d{2}-\d{7}\s*$")
+
+
+def should_mask(kind: str | None, value: str) -> bool:
+    """SSNs are masked in exports; EINs are business identifiers and shown in full.
+    A generic TIN box (1099 payer/recipient TIN) holds either: mask it unless it is
+    printed in EIN form (NN-NNNNNNN), so an individual's SSN is never shown in full."""
+    if kind == "ssn":
+        return True
+    return kind == "tin" and not _EIN_SHAPE.match(value)
 
 
 def mask_value(value: str) -> str:

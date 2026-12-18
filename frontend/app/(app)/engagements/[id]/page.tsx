@@ -168,7 +168,7 @@ function Workspace({ id }: { id: string }) {
         >
           <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden />
           <p className="flex-1">
-            <span className="font-semibold">{plural(attention, "upload")} need attention</span>: a password-protected
+            <span className="font-semibold">{plural(attention, "upload")} {attention === 1 ? "needs" : "need"} attention</span>: a password-protected
             PDF or a file that failed to process.
           </p>
           {tab !== "upload" && (
