@@ -18,7 +18,7 @@ INVITE_TOKEN_TTL = timedelta(days=7)
 JWT_ALGORITHM = "HS256"
 
 REFRESH_COOKIE_NAME = "refresh_token"
-REFRESH_COOKIE_PATH = "/auth/refresh"
+REFRESH_COOKIE_PATH = "/api/auth/refresh"
 
 _hasher = PasswordHasher()
 

@@ -2,9 +2,11 @@ import os
 import uuid
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass
+from typing import Any
 
 import pytest
 from app import models  # noqa: F401  ensures all tables are registered on Base.metadata
+from app import queue as app_queue
 from app.config import get_settings
 from app.db import Base, get_db, make_engine
 from app.main import app
@@ -16,6 +18,7 @@ from app.models.field import Field
 from app.models.firm import Firm
 from app.models.page import Page
 from app.models.upload import Upload
+from app.services.storage import InMemoryStorage, get_storage
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 from sqlalchemy.engine import URL, make_url
@@ -73,11 +76,39 @@ async def db_session(db_engine: AsyncEngine) -> AsyncGenerator[AsyncSession, Non
 
 
 @pytest.fixture
-async def client(db_session: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
+def storage() -> InMemoryStorage:
+    """Fresh in-memory object store; the `client` fixture wires it into routes."""
+    return InMemoryStorage()
+
+
+@dataclass
+class EnqueuedJob:
+    func: Any
+    args: tuple[str, ...]
+
+
+@pytest.fixture(autouse=True)
+def enqueued(monkeypatch: pytest.MonkeyPatch) -> list[EnqueuedJob]:
+    """Every test records background jobs instead of sending them to Redis.
+    Inspect the list, or run a job's async impl directly with the test session."""
+    jobs: list[EnqueuedJob] = []
+
+    def _record(func: Any, *args: str) -> None:
+        jobs.append(EnqueuedJob(func, args))
+
+    monkeypatch.setattr(app_queue, "enqueue", _record)
+    return jobs
+
+
+@pytest.fixture
+async def client(
+    db_session: AsyncSession, storage: InMemoryStorage
+) -> AsyncGenerator[AsyncClient, None]:
     async def override_get_db() -> AsyncGenerator[AsyncSession, None]:
         yield db_session
 
     app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_storage] = lambda: storage
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as ac:
         yield ac
@@ -156,3 +187,45 @@ async def two_firms(db_session: AsyncSession) -> tuple[FirmFixture, FirmFixture]
     firm_a = await _build_firm_fixture(db_session, "Firm A")
     firm_b = await _build_firm_fixture(db_session, "Firm B")
     return firm_a, firm_b
+
+
+@dataclass
+class AuthedUser:
+    firm_id: uuid.UUID
+    user_id: uuid.UUID
+    access_token: str
+
+    @property
+    def headers(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self.access_token}"}
+
+
+async def register_firm(
+    client: AsyncClient, *, firm_name: str = "Test Firm", email: str | None = None
+) -> AuthedUser:
+    """Register a firm through the real API and return its admin's credentials."""
+    email = email or f"admin-{uuid.uuid4().hex[:8]}@example.com"
+    resp = await client.post(
+        "/api/auth/register-firm",
+        json={
+            "firm_name": firm_name,
+            "admin_email": email,
+            "admin_password": "correct horse battery staple",
+        },
+    )
+    assert resp.status_code == 201, resp.text
+    token = resp.json()["access_token"]
+    import jwt as _jwt
+
+    claims = _jwt.decode(token, options={"verify_signature": False})
+    return AuthedUser(uuid.UUID(claims["firm_id"]), uuid.UUID(claims["sub"]), token)
+
+
+@pytest.fixture
+async def admin(client: AsyncClient) -> AuthedUser:
+    return await register_firm(client, firm_name="Firm A")
+
+
+@pytest.fixture
+async def other_firm_admin(client: AsyncClient) -> AuthedUser:
+    return await register_firm(client, firm_name="Firm B")

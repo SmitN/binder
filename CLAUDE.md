@@ -55,17 +55,17 @@ Classification rule: when uncertain between two types, choose OTHER. Never inven
   (`verify_password_against_nothing`) so response timing doesn't reveal which
   emails are registered. Keep that symmetry if login changes.
 - JWT access tokens (15 min, `type: "access"`) via `Authorization: Bearer`. Refresh
-  tokens (7 day, `type: "refresh"`) via an httpOnly, path-scoped (`/auth/refresh`),
-  SameSite=Lax cookie — never in a JSON body or readable by JS. `/auth/refresh`
+  tokens (7 day, `type: "refresh"`) via an httpOnly, path-scoped (`/api/auth/refresh`),
+  SameSite=Lax cookie — never in a JSON body or readable by JS. `/api/auth/refresh`
   re-derives the user's current role from the DB rather than trusting the token's
   role claim, so role changes take effect on next refresh even though the old
   access token hasn't expired.
 - Refresh-token revocation: `users.token_version` (default 0) is embedded as a
   claim in refresh tokens ONLY — access tokens never carry it and are never
-  checked against it. `/auth/refresh` rejects any refresh token whose
+  checked against it. `/api/auth/refresh` rejects any refresh token whose
   `token_version` claim doesn't match the user's current column value.
-  `POST /auth/logout` bumps the caller's own `token_version` (via `current_user`,
-  never a body/path param) and clears the cookie. `POST /users/{id}/revoke-sessions`
+  `POST /api/auth/logout` bumps the caller's own `token_version` (via `current_user`,
+  never a body/path param) and clears the cookie. `POST /api/users/{id}/revoke-sessions`
   (admin only, firm_id-scoped like every other lookup — a cross-firm id 404s, not
   403s) bumps a target user's `token_version` and writes an `audit_log` entry
   (`action="revoke_sessions"`). Either one invalidates every outstanding refresh
@@ -94,7 +94,7 @@ Classification rule: when uncertain between two types, choose OTHER. Never inven
 - Request schemas that don't need forward-compatibility use `extra="forbid"` so
   unexpected fields (e.g. an injected firm_id) are rejected outright at validation
   instead of silently ignored.
-- No email service yet: `POST /users/invite` returns the raw invite token directly
+- No email service yet: `POST /api/users/invite` returns the raw invite token directly
   in the response instead of emailing it. Swap this for real delivery when one
   exists; don't build a fake "email sent" response in the meantime.
 

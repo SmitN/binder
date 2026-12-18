@@ -96,3 +96,13 @@ EXPECTED_DOCUMENT_SOURCE_ENUM = pg_enum(ExpectedDocumentSource, "expected_docume
 EXPECTED_DOCUMENT_STATUS_ENUM = pg_enum(ExpectedDocumentStatus, "expected_document_status")
 FLAG_SEVERITY_ENUM = pg_enum(FlagSeverity, "flag_severity")
 DOC_TYPE_ENUM = pg_enum(DocType, "doc_type")
+
+
+class PageStatus(enum.StrEnum):
+    """Stored as a plain string column (pages.status is untyped in the spec), but
+    only these values are ever written."""
+
+    PENDING = "pending"  # row created, image not rendered yet
+    READY = "ready"  # image + text layer stored, awaiting classification
+    CLASSIFIED = "classified"
+    FAILED = "failed"
