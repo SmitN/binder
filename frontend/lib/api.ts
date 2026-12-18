@@ -14,6 +14,7 @@ import type {
   FieldOut,
   FlagOut,
   InviteResponse,
+  MeOut,
   PageOut,
   Role,
   TokenResponse,
@@ -22,20 +23,30 @@ import type {
 
 export class ApiError extends Error {
   status: number;
+  /** Human-readable message (from `detail`). */
   detail: string;
+  /** Field ids the server pointed at (`detail.field_ids`), e.g. on verify-all 409. */
+  fieldIds: string[];
 
-  constructor(status: number, detail: string) {
+  constructor(status: number, detail: string, fieldIds: string[] = []) {
     super(detail);
     this.status = status;
     this.detail = detail;
+    this.fieldIds = fieldIds;
   }
 }
 
-/** Turn FastAPI's `detail` (string, or a 422 validation list) into one readable line. */
+/**
+ * Turn FastAPI's `detail` into one readable line. It may be a string, a 422
+ * validation list, or an object `{message, ...}` (e.g. `{message, field_ids}`).
+ */
 function formatDetail(body: unknown, status: number): string {
   if (body && typeof body === "object" && "detail" in body) {
     const detail = (body as { detail: unknown }).detail;
     if (typeof detail === "string") return detail;
+    if (detail && typeof detail === "object" && !Array.isArray(detail) && "message" in detail) {
+      return String((detail as { message: unknown }).message);
+    }
     if (Array.isArray(detail)) {
       return detail
         .map((d) => {
@@ -63,7 +74,35 @@ async function readError(res: Response): Promise<ApiError> {
   } catch {
     /* non-JSON error body */
   }
-  return new ApiError(res.status, formatDetail(body, res.status));
+  let fieldIds: string[] = [];
+  const detail = body && typeof body === "object" ? (body as { detail?: unknown }).detail : undefined;
+  if (detail && typeof detail === "object" && !Array.isArray(detail)) {
+    const ids = (detail as { field_ids?: unknown }).field_ids;
+    if (Array.isArray(ids)) fieldIds = ids.map(String);
+  }
+  return new ApiError(res.status, formatDetail(body, res.status), fieldIds);
+}
+
+// ---------------------------------------------------------------------------
+// Current user: GET /api/auth/me once per access-token session, cached in the store.
+// ---------------------------------------------------------------------------
+
+let meInFlight: Promise<void> | null = null;
+
+function setTokenAndLoadMe(token: string) {
+  const store = useAuthStore.getState();
+  store.setAccessToken(token);
+  if (store.user || meInFlight) return;
+  meInFlight = (async () => {
+    try {
+      const res = await doFetch("/api/auth/me", {}, token);
+      if (res.ok) useAuthStore.getState().setMe((await res.json()) as MeOut);
+    } catch {
+      /* shell falls back to placeholders; next refresh retries */
+    } finally {
+      meInFlight = null;
+    }
+  })();
 }
 
 // ---------------------------------------------------------------------------
@@ -83,7 +122,7 @@ export function refreshSession(): Promise<string | null> {
           return null;
         }
         const data = (await res.json()) as TokenResponse;
-        useAuthStore.getState().setAccessToken(data.access_token);
+        setTokenAndLoadMe(data.access_token);
         return data.access_token;
       } catch {
         useAuthStore.getState().clear();
@@ -174,15 +213,15 @@ async function authPost(path: string, body: unknown): Promise<void> {
   const res = await doFetch(path, { method: "POST", body }, null);
   if (!res.ok) throw await readError(res);
   const data = (await res.json()) as TokenResponse;
-  useAuthStore.getState().setAccessToken(data.access_token);
+  // A different person may have signed in on this tab: drop the cached user.
+  useAuthStore.getState().clear();
+  setTokenAndLoadMe(data.access_token);
 }
 
 export const auth = {
   login: (email: string, password: string) => authPost("/api/auth/login", { email, password }),
-  async registerFirm(firm_name: string, admin_email: string, admin_password: string) {
-    await authPost("/api/auth/register-firm", { firm_name, admin_email, admin_password });
-    useAuthStore.getState().setFirmName(firm_name);
-  },
+  registerFirm: (firm_name: string, admin_email: string, admin_password: string) =>
+    authPost("/api/auth/register-firm", { firm_name, admin_email, admin_password }),
   acceptInvite: (token: string, password: string) => authPost("/api/users/accept-invite", { token, password }),
   async logout() {
     try {

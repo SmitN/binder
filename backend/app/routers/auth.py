@@ -8,9 +8,9 @@ from app.config import get_settings
 from app.db import get_db
 from app.dependencies import CurrentUser, current_user
 from app.models.enums import UserRole
-from app.repos.firms import create_firm
+from app.repos.firms import create_firm, get_firm
 from app.repos.users import bump_token_version, create_user, get_user, get_user_by_email
-from app.schemas.auth import LoginRequest, RegisterFirmRequest, TokenResponse
+from app.schemas.auth import LoginRequest, MeOut, RegisterFirmRequest, TokenResponse
 from app.services.auth import (
     REFRESH_COOKIE_NAME,
     REFRESH_COOKIE_PATH,
@@ -140,3 +140,15 @@ async def logout(
     await session.commit()
     response.delete_cookie(key=REFRESH_COOKIE_NAME, path=REFRESH_COOKIE_PATH)
     return {"detail": "logged out"}
+
+
+@router.get("/me", response_model=MeOut)
+async def me(
+    session: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(current_user),
+) -> MeOut:
+    row = await get_user(session, user.firm_id, user.user_id)
+    firm = await get_firm(session, user.firm_id)
+    if row is None or firm is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "user not found")
+    return MeOut(id=row.id, email=row.email, role=row.role, firm_id=firm.id, firm_name=firm.name)

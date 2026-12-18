@@ -42,6 +42,15 @@ export interface InviteResponse {
   token: string;
 }
 
+/** GET /api/auth/me */
+export interface MeOut {
+  id: UUID;
+  email: string;
+  role: Role;
+  firm_id: UUID;
+  firm_name: string;
+}
+
 /** GET /api/users */
 export interface UserOut {
   id: UUID;
@@ -92,7 +101,7 @@ export interface UploadOut {
   mime: string;
   status: UploadStatus;
   page_count: number | null;
-  created_at?: string | null;
+  created_at: string;
 }
 
 export interface PageOut {
@@ -126,11 +135,18 @@ export interface DocumentOut {
 }
 
 /**
- * Normalized bounding box. The contract leaves the JSON shape open; we accept
- * {x, y, w, h}, {x, y, width, height}, {left, top, width, height} and
- * {x0, y0, x1, y1}, all as 0–1 fractions of the page.
+ * Normalized bounding box. Canonical shape: {x, y, w, h} as 0–1 fractions of the
+ * page image, plus an optional page_id (defaults to the field's source_page_id).
+ * Other common shapes are accepted defensively (see normalizeBBox).
  */
-export type BBoxNorm = Record<string, number>;
+export interface BBoxNorm {
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+  page_id?: UUID | null;
+  [key: string]: number | string | null | undefined;
+}
 
 export interface FieldOut {
   id: UUID;

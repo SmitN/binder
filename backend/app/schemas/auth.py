@@ -62,3 +62,11 @@ class UserOut(BaseModel):
     id: UUID
     email: str
     role: UserRole
+
+
+class MeOut(BaseModel):
+    id: UUID
+    email: str
+    role: UserRole
+    firm_id: UUID
+    firm_name: str

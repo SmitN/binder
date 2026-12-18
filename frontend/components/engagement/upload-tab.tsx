@@ -25,7 +25,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ApiError, uploads } from "@/lib/api";
-import { UPLOAD_STATUS, formatDateTime, plural } from "@/lib/format";
+import { UPLOAD_STATUS, formatAbsolute, plural, relativeTime } from "@/lib/format";
 import { toastError } from "@/lib/hooks";
 import type { UploadOut } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -195,7 +195,16 @@ export function UploadTab({ engagement, readOnly, isAdmin, refreshEngagement }: 
                     </TableCell>
                     <TableCell className="text-muted-foreground">{mimeLabel(u.mime)}</TableCell>
                     <TableCell className="tabular text-right">{u.page_count ?? "—"}</TableCell>
-                    <TableCell className="text-muted-foreground">{formatDateTime(u.created_at)}</TableCell>
+                    <TableCell className="text-muted-foreground">
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <time dateTime={u.created_at} className="cursor-default">
+                            {relativeTime(u.created_at)}
+                          </time>
+                        </TooltipTrigger>
+                        <TooltipContent>{formatAbsolute(u.created_at)}</TooltipContent>
+                      </Tooltip>
+                    </TableCell>
                     <TableCell>
                       <Badge variant={s.variant}>
                         {ACTIVE.has(u.status) && <Loader2 className="animate-spin" aria-hidden />}

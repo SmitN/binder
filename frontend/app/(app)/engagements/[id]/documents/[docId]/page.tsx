@@ -51,6 +51,7 @@ import {
   DOC_TYPE_LABELS,
   confidenceLevel,
   docTypeShort,
+  fieldPageId,
   isVerified,
   normalizeBBox,
   pct,
@@ -114,7 +115,7 @@ export default function ReviewPage({ params }: { params: { id: string; docId: st
   // Follow the selected field to its source page.
   useEffect(() => {
     if (!selected || !doc) return;
-    const i = doc.page_ids.indexOf(selected.source_page_id);
+    const i = doc.page_ids.indexOf(fieldPageId(selected));
     if (i >= 0) setPageIndex(i);
   }, [selected, doc]);
 
@@ -201,8 +202,10 @@ export default function ReviewPage({ params }: { params: { id: string; docId: st
     } catch (err) {
       toastError(err);
       if (err instanceof ApiError && err.status === 409) {
-        // Jump to the next field that needs individual attention.
+        // Jump to the first field the server named; fall back to our own guess.
+        const named = err.fieldIds.map((id) => fields.find((f) => f.id === id)).find(Boolean);
         const target =
+          named ??
           nextWhere((f) => !isVerified(f) && (confidenceLevel(f) !== "ok" || (flagsByField.get(f.id)?.length ?? 0) > 0)) ??
           nextWhere((f) => !isVerified(f));
         if (target) setSelectedId(target.id);
@@ -210,7 +213,7 @@ export default function ReviewPage({ params }: { params: { id: string; docId: st
     } finally {
       setVerifyingAll(false);
     }
-  }, [doc, mutate, nextWhere, flagsByField, refreshAfterChange, nextDoc, router, engagementId]);
+  }, [doc, fields, mutate, nextWhere, flagsByField, refreshAfterChange, nextDoc, router, engagementId]);
 
   // Keyboard-first review.
   useEffect(() => {
@@ -294,7 +297,7 @@ export default function ReviewPage({ params }: { params: { id: string; docId: st
   const verifiedCount = fields.filter(isVerified).length;
   const progress = fields.length ? Math.round((verifiedCount / fields.length) * 100) : 0;
   const lowCount = fields.filter((f) => !isVerified(f) && confidenceLevel(f) !== "ok").length;
-  const highlight = selected && doc && selected.source_page_id === doc.page_ids[pageIndex] ? normalizeBBox(selected.bbox_norm) : null;
+  const highlight = selected && doc && fieldPageId(selected) === doc.page_ids[pageIndex] ? normalizeBBox(selected.bbox_norm) : null;
   const missing = doc?.missing_fields ?? [];
 
   return (

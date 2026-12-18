@@ -14,7 +14,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { auth } from "@/lib/api";
-import { useMyEmail } from "@/lib/hooks";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth";
 
@@ -28,8 +27,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const user = useAuthStore((s) => s.user);
-  const firmName = useAuthStore((s) => s.firmName);
-  const email = useMyEmail();
+  const firmName = user?.firmName ?? null;
+  const email = user?.email ?? null;
 
   async function logout() {
     await auth.logout();
@@ -46,7 +45,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="hidden px-4 pb-1 pt-4 lg:block">
           <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Firm</p>
           <p className="truncate text-sm font-medium" title={firmName ?? undefined}>
-            {firmName ?? "Your firm"}
+            {firmName ?? "\u00a0"}
           </p>
         </div>
         <nav className="flex-1 space-y-0.5 p-2" aria-label="Main">

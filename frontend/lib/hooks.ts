@@ -64,15 +64,10 @@ export function useUsers() {
     const map = new Map((swr.data ?? []).map((u) => [u.id, u.email]));
     return (id: string | null | undefined): string => {
       if (!id) return "";
-      if (me && id === me.id) return map.get(id) ? `you (${map.get(id)})` : "you";
+      if (me && id === me.id) return `you (${me.email})`;
       return map.get(id) ?? "a teammate";
     };
   }, [swr.data, me]);
   return { ...swr, nameOf };
 }
 
-export function useMyEmail(): string | null {
-  const { data } = useUsers();
-  const me = useAuthStore((s) => s.user);
-  return data?.find((u) => u.id === me?.id)?.email ?? null;
-}

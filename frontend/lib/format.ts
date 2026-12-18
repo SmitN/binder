@@ -120,26 +120,62 @@ export interface Rect {
   h: number;
 }
 
-/** Accept the common normalized-bbox shapes; null when we can't make sense of it. */
+/**
+ * Canonical: {x, y, w, h} as 0–1 fractions of the page image. Other common
+ * shapes ({x, y, width, height}, {left, top, width, height}, {x0, y0, x1, y1})
+ * are accepted defensively. Null when we can't make sense of it.
+ */
 export function normalizeBBox(b: BBoxNorm | null): Rect | null {
   if (!b) return null;
-  const num = (k: string): number | undefined => (typeof b[k] === "number" ? b[k] : undefined);
+  const num = (k: string): number | undefined => (typeof b[k] === "number" ? (b[k] as number) : undefined);
   let r: Rect | null = null;
-  const x0 = num("x0"),
-    y0 = num("y0"),
-    x1 = num("x1"),
-    y1 = num("y1");
-  if (x0 !== undefined && y0 !== undefined && x1 !== undefined && y1 !== undefined) {
-    r = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  const x = num("x") ?? num("left");
+  const y = num("y") ?? num("top");
+  const w = num("w") ?? num("width");
+  const h = num("h") ?? num("height");
+  if (x !== undefined && y !== undefined && w !== undefined && h !== undefined) {
+    r = { x, y, w, h };
   } else {
-    const x = num("x") ?? num("left");
-    const y = num("y") ?? num("top");
-    const w = num("w") ?? num("width");
-    const h = num("h") ?? num("height");
-    if (x !== undefined && y !== undefined && w !== undefined && h !== undefined) r = { x, y, w, h };
+    const x0 = num("x0"),
+      y0 = num("y0"),
+      x1 = num("x1"),
+      y1 = num("y1");
+    if (x0 !== undefined && y0 !== undefined && x1 !== undefined && y1 !== undefined) {
+      r = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    }
   }
   if (!r || r.w <= 0 || r.h <= 0 || r.x < 0 || r.y < 0 || r.x > 1 || r.y > 1) return null;
-  return r;
+  return { x: r.x, y: r.y, w: Math.min(r.w, 1 - r.x), h: Math.min(r.h, 1 - r.y) };
+}
+
+/** The page a field's bbox is on: bbox_norm.page_id, else the field's source page. */
+export function fieldPageId(f: FieldOut): string {
+  const p = f.bbox_norm?.page_id;
+  return typeof p === "string" && p ? p : f.source_page_id;
+}
+
+/** "3 min ago" style relative time. */
+export function relativeTime(iso: string | null | undefined, now = Date.now()): string {
+  if (!iso) return "";
+  const t = new Date(iso).getTime();
+  if (Number.isNaN(t)) return "";
+  const s = Math.round((now - t) / 1000);
+  if (s < 45) return "just now";
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h} hr ago`;
+  const d = Math.round(h / 24);
+  if (d < 7) return `${d} day${d === 1 ? "" : "s"} ago`;
+  return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+}
+
+export function formatAbsolute(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime())
+    ? iso
+    : d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 
 export function plural(n: number, one: string, many = `${one}s`): string {

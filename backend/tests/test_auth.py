@@ -683,3 +683,14 @@ async def test_register_firm_blocked_when_signup_disabled(
         json={"firm_name": "X", "admin_email": "x@example.com", "admin_password": STRONG_PASSWORD},
     )
     assert resp.status_code == 403
+
+
+async def test_me_returns_identity_and_firm_name(client: AsyncClient) -> None:
+    token = await _register_firm(client, firm_name="Rivera CPA", email="me@example.com", password=STRONG_PASSWORD)
+    resp = await client.get("/api/auth/me", headers=_auth_headers(token))
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["email"] == "me@example.com"
+    assert body["firm_name"] == "Rivera CPA"
+    assert body["role"] == "admin"
+    assert (await client.get("/api/auth/me")).status_code == 401
